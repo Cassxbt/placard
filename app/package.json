@@ -3,7 +3,7 @@
   "version": "0.0.0",
   "private": true,
   "type": "module",
-  "description": "A minimal Vite + React + TypeScript QoreChain dApp using @qorechain/sdk to read balances and tokenomics.",
+  "description": "Placard: verify a printed payment code against the city's ML-DSA-87 endorsement on QoreChain, then pay with QoreX.",
   "scripts": {
     "dev": "vite",
     "build": "tsc --noEmit && vite build",

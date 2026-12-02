@@ -11,13 +11,14 @@ npm run reverify                # re-checks every mined proof on diana, no walle
 ```
 
 Deploying and mining proofs needs a funded relay key with a registered ML-DSA-87 key in `.env`
-(see `.env.example`):
+(see `.env.example`). The city's keys are read from `PLACARD_KEYS_DIR` (default `../../build/.keys`)
+and never leave the machine:
 
 ```sh
-npm run window open                                        # unscoped, 1 tx, for the deploy
+QORE_WINDOW_TXS=1 npm run window open                                    # unscoped, for the deploy
 npm run deploy:testnet
-QORE_WINDOW_TARGETS=<registry> npm run window open         # calls to the registry only
-npm run prove -- <registry>                                # writes proofs/diana.json
+QORE_WINDOW_TARGETS=<registry> QORE_WINDOW_TXS=15 npm run window open    # calls to the registry only
+npm run prove -- <registry>                                              # 13 txs; writes proofs/diana.json
 ```
 
 `scripts/window.ts` comes from `create-qorechain-dapp` 0.14.0 (foundry template), extended with

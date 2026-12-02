@@ -20,16 +20,15 @@ Scammers print their own payment QR codes and paste them over parking meters, sh
 
 ## The fastest way to judge Placard needs no wallet
 
-Open [`/#/proof`](https://placard-city.vercel.app/#/proof). Every row is a transaction mined on diana. The page re-reads each one from the chain when it loads: its status, that it called the pinned registry, and the exact custom error a refusal reverted with (replayed with `eth_call` at the block before). A failed read shows as unknown, never as proven. Its forgery lab takes the city's real ML-DSA-87 signature out of the mined endorsement and checks it twice, in the browser with `@qorechain/pqc` and on chain with `pqcVerify`: flip one bit, or sign the same text with a fresh ML-DSA-87 key, and both refuse it.
+Open [`/#/proof`](https://placard-city.vercel.app/#/proof). Every row is a transaction mined on diana. The page re-reads each one from the chain when it loads: its status, that it called the pinned registry, and the exact custom error a refusal reverted with (replayed with `eth_call` at the block before). A failed read shows as unknown, never as proven. Its forgery lab takes the city's real ML-DSA-87 signature out of the mined endorsement and checks it twice, in the browser with `@qorechain/pqc` and on chain with `pqcVerify`. Flip one bit and both refuse it. Sign the same text with a fresh ML-DSA-87 key and the browser confirms the signature is valid for that key, while `pqcVerify` refuses it as the city's.
 
 The same checks from a terminal:
 
 ```sh
 git clone https://github.com/Cassxbt/placard && cd placard/contracts && npm install
-npx tsx scripts/reverify.ts      # 15 checks against diana, no keys, exits non-zero on any mismatch
+npx tsx scripts/reverify.ts      # 16 checks against diana, no keys, exits non-zero on any mismatch
 ```
 
-<!-- SUMMARY:BEGIN numbers that `npm run reverify` and `forge test` must match -->
 | Claim | Number | Checked by |
 |---|---|---|
 | Foundry tests, precompiles mocked | 31 passing | `forge test` |
@@ -37,8 +36,8 @@ npx tsx scripts/reverify.ts      # 15 checks against diana, no keys, exits non-z
 | Refusals that reverted with the claimed error | 9 of 9 | `reverify.ts` decodes each revert |
 | QoreX hybrid-signed payments to the endorsed payee | 1, ML-DSA-87 `verified` by the chain | `reverify.ts`, `/#/proof` |
 | City key | ML-DSA-87, 2,592 bytes, possession proven, matches the hash pinned at deploy | `reverify.ts`, `/#/proof` |
-| Total live checks | 15 of 15 | `reverify.ts` |
-<!-- SUMMARY:END -->
+| Payee key | ML-DSA-87, 2,592 bytes, possession proven | `reverify.ts`, `/#/proof` |
+| Total live checks | 16 of 16 | `reverify.ts` |
 
 ## How a payment is refused
 
@@ -50,7 +49,7 @@ A payment happens only if it clears every gate.
 | 1. The terminal is endorsed | `lookup`, [`PayeeRegistry.sol:126`](contracts/src/PayeeRegistry.sol#L126) | Unknown, revoked and expired terminals. |
 | 2. The endorsement is the city's ML-DSA-87 signature | `_verifyAuthority`, [`PayeeRegistry.sol:236-251`](contracts/src/PayeeRegistry.sol#L236-L251) | Forged signatures, a stranger's valid ML-DSA-87 signature, the city's classical signature, a key whose possession was never proven, and any key other than the one whose hash was pinned at deploy. |
 | 3. The signature is valid once, for the state it shows | `revision`, [`PayeeRegistry.sol:98`](contracts/src/PayeeRegistry.sol#L98), [`:232`](contracts/src/PayeeRegistry.sol#L232) | Replays, and a signed endorsement that was never sent and is relayed after a revocation. |
-| 4. Nothing changed since the scan | app, [`pages.tsx:293`](app/src/pages.tsx#L293); `payEndorsed`, [`PayeeRegistry.sol:119`](contracts/src/PayeeRegistry.sol#L119) | A terminal re-pointed between the scan and the payment. |
+| 4. Nothing changed since the scan | app, [`pages.tsx:311`](app/src/pages.tsx#L311); `payEndorsed`, [`PayeeRegistry.sol:119`](contracts/src/PayeeRegistry.sol#L119) | A terminal re-pointed between the scan and the payment. |
 | 5. The chain confirms the transfer | app, [`qorex.ts:66`](app/src/qorex.ts#L66) | A receipt whose sender, payee or amount differ, or that carries no chain-verified ML-DSA-87 signature. |
 
 ```mermaid
@@ -78,7 +77,7 @@ flowchart LR
 
 ## What the city signs
 
-The registry builds the text itself, so the city signs exactly what QoreX shows it and nothing a relayer could alter. This is the text behind the accepted endorsement above, read with `endorsementText` at the block before it:
+The registry builds the text itself, so the city signs exactly what QoreX shows it and nothing a relayer could alter. This is the text behind the accepted endorsement above, read with `endorsementText` at the block before it. It shows revision 3 because an earlier evidence run had already endorsed and revoked this terminal:
 
 ```text
 Placard v1
@@ -138,7 +137,7 @@ Refusals were sent with an explicit gas limit so they mine as reverts instead of
 |---|---|---|
 | `pqcVerify` precompile `0x0a01` | Verifies the city's ML-DSA-87 signature over the endorsement text, on chain | [`PayeeRegistry.sol:249`](contracts/src/PayeeRegistry.sol#L249) |
 | `pqcKeyStatus` precompile `0x0a02` | Fetches the city's key; requires `registered`, ML-DSA-87, 2,592 bytes, `possessionProven`, and the pinned hash. Fails closed on a short or missing answer | [`PayeeRegistry.sol:237-245`](contracts/src/PayeeRegistry.sol#L237-L245) |
-| PQC key registry with proof of possession | City, relay and payee keys all registered from `@qorechain/sdk` | `scripts/window.ts register` |
+| PQC key registry with proof of possession | City, relay and payee keys all registered from `@qorechain/sdk` | [`window.ts:136`](contracts/scripts/window.ts#L136) (`npm run window register`) |
 | Message signing v1 domain | `qorechain-msg-v1|qorechain-diana|` + text, the format QoreX `signArbitrary` produces | [`PayeeRegistry.sol:248`](contracts/src/PayeeRegistry.sol#L248), [`prove.ts`](contracts/scripts/prove.ts) |
 | Hybrid secp256k1 + ML-DSA-87 transactions | The QoreX payment, and the relay's native transactions (window opening, funding) signed with `EthNativeSigner` in hybrid mode; key registrations are classical by design | [`qorex.ts:30`](app/src/qorex.ts#L30), [`window.ts`](contracts/scripts/window.ts) |
 | EVM authorization window, scoped | `allowed_targets` limited to the registry for every proof transaction | [`scripts/window.ts`](contracts/scripts/window.ts) |
@@ -163,6 +162,25 @@ cd ../app && npm install && npm run dev      # http://localhost:5173
 
 Deploying your own registry and mining fresh evidence is described in [`contracts/README.md`](contracts/README.md).
 
+`contracts/` and `app/` were scaffolded with QoreChain's starter, `create-qorechain-dapp` 0.14.0, from its `foundry` and `fullstack-web` templates, and keep its layout. To scaffold the same way:
+
+```sh
+npx create-qorechain-dapp@0.14.0 contracts --template foundry --network testnet
+npx create-qorechain-dapp@0.14.0 app --template fullstack-web --network testnet
+```
+
+Compiler: `solc` 0.8.28, optimizer on (200 runs), `evm_version = "cancun"` ([`contracts/foundry.toml`](contracts/foundry.toml)).
+
+## Testnet addresses
+
+| Role | Address |
+|---|---|
+| `PayeeRegistry` | `0x291a798FeA2915744Df024449981f1A6cC27FAF9` |
+| City (authority), ML-DSA-87 key pinned | `qor17qr0djn7ee0lg88sffdzj2cygp2gttc6fpfhmk` (`0xf006F6cA7eCE5Ff41Cf04a5A292b04405485aF1A`) |
+| Relay (deployer, sends the evidence) | `qor1ma9er53g9l78kgpdvjay3fk5ug7vmyumvxe92k` (`0xDF4b91d2282FfC7b202D64BA48a6D4E23ccD939B`) |
+| Endorsed payee for `lot-b.meter-7` | `qor143pnyr2p7fytsf2svz8axeexw39hs0lkzadcvt` (`0xac43320d41f248b82550608Fd36726744b783Ff6`) |
+| QoreX payer (evidence row 14) | `qor1uzd9ntrepfpsv9l3gwxtqlhkk2f7y4kdj23270` |
+
 ## Repository
 
 | Path | What it is |
@@ -173,6 +191,7 @@ Deploying your own registry and mining fresh evidence is described in [`contract
 | [`contracts/scripts/reverify.ts`](contracts/scripts/reverify.ts) | Re-checks the evidence from chain, no keys |
 | [`contracts/proofs/diana.json`](contracts/proofs/diana.json) | Every evidence transaction and its expected outcome |
 | [`app/`](app/) | Overview, Verify & pay, Registry, Print a code, Proof |
+| [`AI_USAGE.md`](AI_USAGE.md) | How AI agents built and reviewed Placard, and what the developer did |
 
 ## Limits, stated plainly
 
@@ -180,11 +199,16 @@ Deploying your own registry and mining fresh evidence is described in [`contract
 - **The native payment gate is in the app.** QoreX pays on QoreChain's native lane, where a contract cannot intercept a `MsgSend`. The app checks the endorsement on chain and re-checks it immediately before QoreX opens. `payEndorsed` enforces the same gate on chain for EVM payers (rows 7, 8, 11, 12).
 - **Testnet only.** `pqcVerify` and `pqcKeyStatus` are active on diana, not on mainnet; there every check fails closed.
 - **One key per registry.** The city's key hash is fixed at deploy. A rotated or compromised ML-DSA-87 key means deploying a new registry.
+- **One signature per revision.** If the city ever signed two different endorsements for the same revision, whichever is relayed first wins. A city should never hand out competing signatures for the same revision.
 - **The demo city is a development account.** Its endorsements were signed from the command line with `@qorechain/sdk` under the same message-signing domain QoreX's `signArbitrary` uses. A city operator would sign in QoreX.
 
 ## Prior art
 
-Merchant-signed invoices verified with `pqcVerify` exist in this fest ([Tillmark](https://build.qorechain.io/p/tillmark)), as do post-quantum signed payment requests ([Bervis](https://build.qorechain.io/p/bervis)) and receipts ([Chit](https://build.qorechain.io/p/chit)). Placard's difference is who signs: a third-party authority vouching for a static, printed code, so a payer can tell the city's sticker from a stranger's.
+Merchant-signed invoices verified with `pqcVerify` exist in this fest ([Tillmark](https://build.qorechain.io/p/tillmark)), as do post-quantum signed payment requests ([Bervis](https://build.qorechain.io/p/bervis)) and receipts ([Chit](https://build.qorechain.io/p/chit)). Payout-redirect fraud is also the target of [PayeeProof](https://build.qorechain.io/p/payeeproof) (an AI agent checking a subcontractor's wallet before paying) and [Truebill](https://build.qorechain.io/p/truebill) (invoices payable only to the on-chain address). Placard's difference is who signs and what is signed: a third-party authority vouching for a static, printed code at a public terminal, so a payer can tell the city's sticker from a stranger's.
+
+## Credits
+
+Built on QoreChain's [`@qorechain/sdk`](https://www.npmjs.com/package/@qorechain/sdk), [`@qorechain/evm`](https://www.npmjs.com/package/@qorechain/evm), [`@qorechain/pqc`](https://www.npmjs.com/package/@qorechain/pqc), [`@qorechain/qorex-types`](https://www.npmjs.com/package/@qorechain/qorex-types) and [`create-qorechain-dapp`](https://www.npmjs.com/package/create-qorechain-dapp); [viem](https://viem.sh), [CosmJS](https://github.com/cosmos/cosmjs) and [`cosmjs-types`](https://github.com/confio/cosmjs-types); [React](https://react.dev), [Vite](https://vite.dev), [Motion](https://motion.dev) and [`qrcode`](https://github.com/soldair/node-qrcode); [Foundry](https://getfoundry.sh) and [`forge-std`](https://github.com/foundry-rs/forge-std); the [Overpass](https://fonts.google.com/specimen/Overpass) typeface. AI assistance is documented in [`AI_USAGE.md`](AI_USAGE.md).
 
 ## Licence
 
