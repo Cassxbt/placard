@@ -6,3 +6,7 @@ contracts/cache/
 contracts/lib/
 app/dist/
 .DS_Store
+contracts/broadcast/**/run-[0-9]*.json
+contracts/broadcast/**/dry-run/
+.playwright-mcp/
+*.log
