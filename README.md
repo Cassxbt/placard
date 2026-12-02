@@ -42,7 +42,7 @@ npx tsx scripts/reverify.ts      # 16 checks against diana, no keys, exits non-z
 | Foundry tests, precompiles mocked | 31 passing | `forge test` |
 | EVM transactions mined against the registry | 13 (4 accepted, 9 refused) | `reverify.ts`, `/#/proof` |
 | Refusals that reverted with the claimed error | 9 of 9 | `reverify.ts` decodes each revert |
-| QoreX hybrid-signed payments to the endorsed payee | 1, ML-DSA-87 `verified` by the chain | `reverify.ts`, `/#/proof` |
+| QoreX hybrid-signed payments to the endorsed payee | 1 in the evidence set, plus a second recorded live in the demo video (`0735F502…`); both ML-DSA-87 `verified` by the chain | `reverify.ts`, `/#/proof` |
 | City key | ML-DSA-87, 2,592 bytes, possession proven, matches the hash pinned at deploy | `reverify.ts`, `/#/proof` |
 | Payee key | ML-DSA-87, 2,592 bytes, possession proven | `reverify.ts`, `/#/proof` |
 | Total live checks | 16 of 16 | `reverify.ts` |
@@ -150,6 +150,17 @@ Refusals were sent with an explicit gas limit so they mine as reverts instead of
 | Hybrid secp256k1 + ML-DSA-87 transactions | The QoreX payment, and the relay's native transactions (window opening, funding) signed with `EthNativeSigner` in hybrid mode; key registrations are classical by design | [`qorex.ts:30`](app/src/qorex.ts#L30), [`window.ts`](contracts/scripts/window.ts) |
 | EVM authorization window, scoped | `allowed_targets` limited to the registry for every proof transaction | [`scripts/window.ts`](contracts/scripts/window.ts) |
 | `@qorechain/pqc` | Browser-side ML-DSA-87 verify, keygen and sign in the forgery lab | [`Judges.tsx`](app/src/Judges.tsx) |
+
+**Take each QoreChain piece away, and this is what breaks**
+
+| Remove | What breaks |
+|---|---|
+| `pqcVerify` (`0x0a01`) | The registry can no longer check the city's ML-DSA-87 signature on chain. An endorsement becomes only as trustworthy as whoever relays it, so a leaked relay key could point any terminal at a scammer. |
+| `pqcKeyStatus` (`0x0a02`) and the PQC key registry | The registry cannot fetch the city's key from the chain or confirm it is registered, ML-DSA-87 and possession-proven. It would have to accept a key from the caller, and the hash pinned at deploy would have nothing to check against. |
+| QoreX hybrid signing | The payment falls back to secp256k1 alone: the payee would be chosen under a post-quantum key and paid with a classical one. |
+| Message signing v1 (`qorechain-msg-v1`) | The city would need a bespoke signer. With it, the readable text a city operator approves in QoreX is byte for byte the text the registry verifies. |
+| Scoped EVM window | The relay's EVM calls run inside an authorization window limited to the registry. Without the scope, a leaked relay key could call any contract; with it, it can only call the registry, where every change still needs the city's signature. |
+| `@qorechain/pqc` | The forgery lab loses its second, independent verifier: a judge would see only the chain's answer, not the browser's and the chain's side by side. |
 
 ## Why post-quantum
 
