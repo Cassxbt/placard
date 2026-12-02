@@ -6,7 +6,7 @@ import proofs from "../../contracts/proofs/diana.json";
 import { COSMOS_CHAIN_ID, PINNED_REGISTRY, REST_URL, evm, explorerTx } from "./placard";
 
 type Proof = { name: string; expect: string; hash: Hex };
-type Payment = { name: string; hash: string };
+type Payment = { name: string; hash: string; from: string; to: string; amount: string };
 const mined = proofs.proofs as Proof[];
 const payments = ((proofs as { payments?: Payment[] }).payments ?? []) as Payment[];
 
@@ -42,12 +42,17 @@ async function recheck(p: Proof): Promise<Live> {
   return { status: receipt.status, reason, ok: receipt.status === "reverted" && reason === p.expect };
 }
 
-async function recheckPayment(hash: string): Promise<Live> {
-  const res = await fetch(`${REST_URL}/cosmos/tx/v1beta1/txs/${hash.replace(/^0x/i, "").toUpperCase()}`);
+/** Re-reads a QoreX payment: the exact transfer claimed, and the chain's ML-DSA-87 verdict on it. */
+async function recheckPayment(payment: Payment): Promise<Live> {
+  const res = await fetch(`${REST_URL}/cosmos/tx/v1beta1/txs/${payment.hash.replace(/^0x/i, "").toUpperCase()}`);
   if (!res.ok) return { status: "unknown", ok: false };
   const { tx_response: tx } = (await res.json()) as { tx_response: { code: number; events: { type: string; attributes: { key: string; value: string }[] }[] } };
-  const hybrid = tx.events.some((e) => e.type === "pqc_hybrid_verify" && e.attributes.some((a) => a.key === "status" && a.value === "verified"));
-  return { status: tx.code === 0 ? (hybrid ? "success, ML-DSA-87 verified" : "success, no ML-DSA-87") : `code ${tx.code}`, ok: tx.code === 0 && hybrid };
+  const has = (type: string, pairs: Record<string, string>) =>
+    tx.events.some((e) => e.type === type && Object.entries(pairs).every(([k, v]) => e.attributes.some((a) => a.key === k && a.value === v)));
+  const transfer = has("transfer", { sender: payment.from, recipient: payment.to, amount: payment.amount });
+  const hybrid = has("pqc_hybrid_verify", { status: "verified" });
+  const status = tx.code !== 0 ? `code ${tx.code}` : !transfer ? "transfer does not match" : hybrid ? "success, ML-DSA-87 verified" : "success, no ML-DSA-87";
+  return { status, ok: tx.code === 0 && transfer && hybrid };
 }
 
 type KeyFacts = { registered: boolean; mldsa: boolean; bytes: number; proven: boolean; pinned?: boolean };
@@ -93,7 +98,7 @@ export function Judges(): JSX.Element {
       );
     }
     for (const p of payments) {
-      recheckPayment(p.hash).then(
+      recheckPayment(p).then(
         (r) => setLive((s) => ({ ...s, [p.hash]: r })),
         () => setLive((s) => ({ ...s, [p.hash]: { status: "unknown", ok: false } })),
       );
