@@ -18,8 +18,8 @@ const LINES: { k: string; v: string; steps: number[] }[] = [
 const STEPS = [
   {
     title: "The city signs who each terminal pays.",
-    body: "One readable text per terminal: the payee in both address forms, a UTC expiry and a label. The city signs it in QoreX with ML-DSA-87, the FIPS 204 lattice signature, under QoreChain's message domain.",
-    foot: "ML-DSA-87 · 4,627-byte signature · signArbitrary",
+    body: "One readable text per terminal: the payee in both address forms, a UTC expiry and a label. The city signs it with ML-DSA-87, the FIPS 204 lattice signature, under QoreChain's message-signing domain: the same format QoreX's signArbitrary produces.",
+    foot: "ML-DSA-87 · 4,627-byte signature · qorechain-msg-v1",
   },
   {
     title: "The chain checks it. No server, no oracle.",
