@@ -10,7 +10,7 @@ const LINES: { k: string; v: string; steps: number[] }[] = [
   { k: "merchant_id", v: "lot-b.meter-7", steps: [0, 3] },
   { k: "revision", v: "2", steps: [2] },
   { k: "payee_qor", v: "qor143pn…dcvt", steps: [0, 3] },
-  { k: "replaces_qor", v: "none", steps: [2] },
+  { k: "replaces_qor", v: "qor143pn…dcvt", steps: [2] },
   { k: "expires_utc", v: "2027-12-02", steps: [0] },
   { k: "label", v: "Lot B meter 7", steps: [0] },
 ];
@@ -40,7 +40,7 @@ const STEPS = [
 
 function Step({ i, onActive }: { i: number; onActive: (i: number) => void }): JSX.Element {
   const ref = useRef<HTMLDivElement>(null);
-  const inView = useInView(ref, { margin: "-45% 0px -45% 0px" });
+  const inView = useInView(ref, { margin: "-35% 0px -35% 0px" });
   useEffect(() => {
     if (inView) onActive(i);
   }, [inView, i, onActive]);
@@ -49,8 +49,8 @@ function Step({ i, onActive }: { i: number; onActive: (i: number) => void }): JS
     <motion.div
       ref={ref}
       className="flow-step"
-      initial={{ opacity: 0.25 }}
-      animate={{ opacity: inView ? 1 : 0.28 }}
+      initial={{ opacity: 0.6 }}
+      animate={{ opacity: inView ? 1 : 0.62 }}
       transition={{ duration: 0.4 }}
     >
       <span className="n">0{i + 1}</span>

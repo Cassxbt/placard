@@ -570,13 +570,22 @@ export function RegistryPage(): JSX.Element {
 
 /* ------------------------------------------------------------------ Print */
 
+/** The registry's own rule for terminal ids: 1 to 64 of a-z, 0-9, dot, underscore, hyphen. */
+const VALID_ID = /^[a-z0-9._-]{1,64}$/;
+
 export function PrintPage(): JSX.Element {
   const [merchantId, setMerchantId] = useState("lot-b.meter-7");
   const [verdict, setVerdict] = useState<Verdict | null>(null);
+  const [copied, setCopied] = useState(false);
+  const valid = VALID_ID.test(merchantId);
   const code = placardCode(merchantId);
   const svg = useQr(code);
+  const endorsed = valid && verdict?.ok === true;
 
   useEffect(() => {
+    setVerdict(null);
+    setCopied(false);
+    if (!valid) return;
     let current = true;
     verify(parseScan(code)).then(
       (v) => current && setVerdict(v),
@@ -585,7 +594,7 @@ export function PrintPage(): JSX.Element {
     return () => {
       current = false;
     };
-  }, [code]);
+  }, [code, valid]);
 
   return (
     <section className="print-wrap">
@@ -594,7 +603,7 @@ export function PrintPage(): JSX.Element {
           <Seal size={34} />
           <span>
             City Parking
-            <small>Endorsed payment point</small>
+            <small>{endorsed ? "Endorsed payment point" : "Unendorsed preview"}</small>
           </span>
         </div>
         <div className="qr" dangerouslySetInnerHTML={{ __html: svg }} />
@@ -605,7 +614,7 @@ export function PrintPage(): JSX.Element {
       </div>
       <div className="print-side">
         <span className="eyebrow reveal d1">Print a code</span>
-        <h2 className="reveal d2">A sticker that can't be quietly swapped.</h2>
+        <h1 className="reveal d2">A sticker that can't be quietly swapped.</h1>
         <p className="reveal d3">
           The code carries only the registry and the terminal id, nothing worth faking. Who it pays lives on chain,
           signed by the city's ML-DSA-87 key. A scammer can print over this sticker, but their code will not name a
@@ -614,18 +623,31 @@ export function PrintPage(): JSX.Element {
         <label className="field-label" htmlFor="mid" style={{ marginTop: 24 }}>
           Terminal id
         </label>
-        <input id="mid" className="input" value={merchantId} onChange={(e) => setMerchantId(e.target.value.trim())} />
-        {verdict && (
+        <input id="mid" className="input" value={merchantId} onChange={(e) => setMerchantId(e.target.value.trim())} spellCheck={false} />
+        {!valid && (
+          <div className="status-line">
+            <i style={{ background: "var(--sign-red-hi)" }} />
+            Terminal ids are 1 to 64 characters: a-z, 0-9, dot, underscore or hyphen.
+          </div>
+        )}
+        {valid && verdict && (
           <div className="status-line">
             <i style={{ background: verdict.ok ? "var(--sign-green-hi)" : "var(--sign-red-hi)" }} />
             {verdict.ok ? `Endorsed · pays ${verdict.payeeQor}` : verdict.reason}
           </div>
         )}
         <div className="cta">
-          <button className="btn" onClick={() => window.print()}>
+          <button className="btn" onClick={() => window.print()} disabled={!endorsed}>
             Print sticker
           </button>
-          <a className="btn ghost" href="#/pay">
+          <button
+            className="btn ghost"
+            disabled={!valid}
+            onClick={() => navigator.clipboard.writeText(code).then(() => setCopied(true), () => undefined)}
+          >
+            {copied ? "Copied" : "Copy code"}
+          </button>
+          <a className="btn ghost" href={`#/pay?code=${encodeURIComponent(code)}`}>
             Test it on Verify &amp; pay
           </a>
         </div>

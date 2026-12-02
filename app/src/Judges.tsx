@@ -22,6 +22,8 @@ const abi = parseAbi([
   "error KeyNotProven()", "error KeyChanged()", "error BadPqcSignature()", "error PayeeChanged()", "error ZeroAmount()",
   "error PaymentFailed()",
 ]);
+/** The endorsed payee in qor1 form, matching how the city card shows its account. */
+const PAYEE_QOR = "qor143pnyr2p7fytsf2svz8axeexw39hs0lkzadcvt";
 const KEY_STATUS: Address = "0x0000000000000000000000000000000000000a02";
 const PQC_VERIFY: Address = "0x0000000000000000000000000000000000000a01";
 
@@ -135,12 +137,15 @@ export function Judges(): JSX.Element {
             <span>/{rows.length}</span>
           </div>
           <small>{read < rows.length ? `reading chain… ${read}/${rows.length}` : "behave as claimed, live"}</small>
+          <a className="jump" href="#lab" onClick={(e) => { e.preventDefault(); document.getElementById("lab")?.scrollIntoView({ behavior: "smooth" }); }}>
+            Try the forgery lab ↓
+          </a>
         </div>
       </div>
 
       <div className="keys reveal d4">
         <KeyCard who="The city" account={city.account || proofs.authority} facts={city.facts} />
-        <KeyCard who="The endorsed payee" account={(proofs as { payee: string }).payee} facts={payee} />
+        <KeyCard who="The endorsed payee" account={PAYEE_QOR} facts={payee} />
       </div>
 
       <div className="ledger reveal d5">
@@ -238,6 +243,7 @@ function ForgeryLab(): JSX.Element {
   const [shown, setShown] = useState<{ bytes: Uint8Array; mark: number | null; tone: "city" | "stranger" } | null>(null);
   const [rows, setRows] = useState<{ what: string; browser: boolean; chain: boolean | string }[]>([]);
   const [busy, setBusy] = useState(false);
+  const [failed, setFailed] = useState(false);
 
   useEffect(() => {
     loadGenuine().then(
@@ -245,7 +251,7 @@ function ForgeryLab(): JSX.Element {
         setSample(s);
         setShown({ bytes: s.signature, mark: null, tone: "city" });
       },
-      () => setSample(null),
+      () => setFailed(true),
     );
   }, []);
 
@@ -258,7 +264,7 @@ function ForgeryLab(): JSX.Element {
   }
 
   return (
-    <div className="lab">
+    <div className="lab" id="lab">
       <div className="lab-copy">
         <span className="eyebrow">Forgery lab</span>
         <h2>Try to sign as the city.</h2>
@@ -267,7 +273,7 @@ function ForgeryLab(): JSX.Element {
           signed. Each test checks it twice: in your browser with <code>@qorechain/pqc</code>, and on chain with the{" "}
           <code>pqcVerify</code> precompile against the key <code>pqcKeyStatus</code> returns for the city.
         </p>
-        {sample ? <pre className="signed">{sample.text}</pre> : <p className="note">Loading the signed text from diana…</p>}
+        {sample ? <pre className="signed">{sample.text}</pre> : <p className={failed ? "note bad" : "note"}>{failed ? "Could not read the endorsement from diana. Reload to try again." : "Loading the signed text from diana…"}</p>}
       </div>
       <div className="sigcard">
         <span className="field-label">{shown?.tone === "stranger" ? "Your fresh key's signature · 4,627 bytes" : "The city's signature · 4,627 bytes"}</span>
