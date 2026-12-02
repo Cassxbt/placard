@@ -301,6 +301,12 @@ pre.signed b { color: var(--text); font-weight: 600; }
 
 footer { margin-top: 96px; padding-top: 24px; border-top: 1px solid var(--rule); display: flex; justify-content: space-between; gap: 24px; flex-wrap: wrap; color: var(--text-3); font-size: 13px; }
 footer code { color: var(--text-2); }
+.builder { flex-basis: 100%; display: flex; align-items: center; flex-wrap: wrap; gap: 10px; }
+.builder b { color: var(--text); font-weight: 700; }
+.builder span { margin-right: 4px; }
+.builder a { display: inline-flex; align-items: center; gap: 8px; padding: 7px 13px; border: 1px solid var(--rule); border-radius: 999px; color: var(--text-2); font-weight: 600; transition: color .2s, border-color .2s, background .2s; }
+.builder a:hover { color: var(--text); border-color: var(--rule-2); background: var(--panel); }
+.builder svg { width: 14px; height: 14px; fill: currentColor; flex: none; }
 
 /* ---- pages ---- */
 .page { padding-top: 40px; }
