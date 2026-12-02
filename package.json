@@ -1,0 +1,15 @@
+{
+  "name": "placard",
+  "private": true,
+  "description": "Printed payment codes the city stands behind: payees endorsed with ML-DSA-87 and checked on QoreChain.",
+  "license": "Apache-2.0",
+  "scripts": {
+    "test": "cd contracts && forge test",
+    "reverify": "cd contracts && npx tsx scripts/reverify.ts",
+    "dev": "cd app && npm run dev",
+    "build": "cd app && npm run build"
+  },
+  "devDependencies": {
+    "create-qorechain-dapp": "0.14.0"
+  }
+}

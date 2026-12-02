@@ -1,0 +1,9 @@
+{
+  "chain": "qorechain-diana",
+  "evmChainId": 9800,
+  "registry": "0xd649244Bf5aD6039AD35e87dFdFA76c1c521fF8b",
+  "authority": "qor17qr0djn7ee0lg88sffdzj2cygp2gttc6fpfhmk",
+  "payee": "0xac43320d41f248b82550608Fd36726744b783Ff6",
+  "provedAt": null,
+  "proofs": []
+}
