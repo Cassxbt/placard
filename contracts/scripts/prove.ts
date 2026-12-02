@@ -72,9 +72,8 @@ const publicClient = createPublicClient({ chain: diana, transport: http() });
 const wallet = createWalletClient({ chain: diana, account: relay, transport: http() });
 
 const encoder = new TextEncoder();
-// Hedged signing gives a fresh, equally valid signature each call, as a wallet retry would.
-const signAsAuthority = (text: string, hedged = false): Hex =>
-  toHex(pqcSign(authority.pqc.secretKey, encoder.encode(`qorechain-msg-v1|${CHAIN_ID}|${text}`), { hedged }));
+const signAsAuthority = (text: string): Hex =>
+  toHex(pqcSign(authority.pqc.secretKey, encoder.encode(`qorechain-msg-v1|${CHAIN_ID}|${text}`)));
 
 type Proof = { name: string; expect: "success" | string; hash: Hex; status: string; error?: string };
 const proofs: Proof[] = [];
@@ -108,15 +107,19 @@ const fee = 10n ** 15n;
 const read = (functionName: "endorsementText" | "revocationText", args: readonly unknown[]) =>
   publicClient.readContract({ address: registry, abi, functionName, args } as never) as Promise<string>;
 
+// Each refusal below is signed against the terminal's current revision, so the only thing
+// wrong with it is the attack it names.
 const genuineText = await read("endorsementText", [terminal, payee, label, year]);
 const genuine = signAsAuthority(genuineText);
-const staleRetry = signAsAuthority(genuineText, true);
-const attackerText = await read("endorsementText", [terminal, attacker, label, year]);
 
-const results = [
-  await send("Genuine endorsement by the city", "success", "endorse", [terminal, payee, label, year, genuine]),
+const results = [await send("Genuine endorsement by the city", "success", "endorse", [terminal, payee, label, year, genuine])];
+
+const currentText = await read("endorsementText", [terminal, payee, label, year]);
+const currentForPayee = signAsAuthority(currentText);
+const attackerText = await read("endorsementText", [terminal, attacker, label, year]);
+results.push(
   await send("Replay of the same endorsement", "BadPqcSignature", "endorse", [terminal, payee, label, year, genuine]),
-  await send("City's signature moved to the attacker's account", "BadPqcSignature", "endorse", [terminal, attacker, label, year, genuine]),
+  await send("City's valid signature for the payee, resubmitted naming the attacker", "BadPqcSignature", "endorse", [terminal, attacker, label, year, currentForPayee]),
   await send("Forged signature (random bytes)", "BadPqcSignature", "endorse", [terminal, attacker, label, year, toHex(crypto.getRandomValues(new Uint8Array(4627)))]),
   await send(
     "Valid secp256k1 signature from the city's classical key",
@@ -124,15 +127,15 @@ const results = [
     "endorse",
     [terminal, attacker, label, year, await authorityClassical.signMessage({ message: attackerText })],
   ),
-  await send("Endorsement with a spoofed line in the label", "BadLabel", "endorse", [terminal, attacker, "Lot A\npayee_qor=qor1attacker", year, genuine]),
+  await send("Endorsement with a spoofed line in the label", "BadLabel", "endorse", [terminal, attacker, "Lot A\npayee_qor=qor1attacker", year, currentForPayee]),
   await send("Payment through the registry to the endorsed payee", "success", "payEndorsed", [terminal, payee], fee),
   await send("Payment naming a payee the terminal does not pay", "PayeeChanged", "payEndorsed", [terminal, attacker], fee),
-];
+);
 
 const revokeText = await read("revocationText", [terminal]);
 results.push(
   await send("Revocation by the city", "success", "revoke", [terminal, signAsAuthority(revokeText)]),
-  await send("Older unrelayed endorsement relayed after the revocation", "BadPqcSignature", "endorse", [terminal, payee, label, year, staleRetry]),
+  await send("Valid endorsement signed before the revocation, relayed after it", "BadPqcSignature", "endorse", [terminal, payee, label, year, currentForPayee]),
   await send("Payment to the revoked terminal", "EndorsementRevoked", "payEndorsed", [terminal, payee], fee),
   await send("Payment to a terminal the city never endorsed", "NotEndorsed", "payEndorsed", ["lot-z.meter-404", payee], fee),
 );

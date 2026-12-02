@@ -5,7 +5,10 @@ import proofs from "../../contracts/proofs/diana.json";
 export const COSMOS_CHAIN_ID = "qorechain-diana";
 export const REST_URL = "https://api-testnet.qore.host";
 export const EVM_RPC_URL = "https://evm-testnet.qore.host";
-export const EXPLORER_TX = "https://dashboard.qorechain.io/explorer/tx/";
+/** The official explorer; `?network=testnet` makes a clean browser open diana, not mainnet. */
+export const explorerTx = (hash: string) => `https://explore.qore.network/tx/${hash}?network=testnet`;
+/** The demo attacker's account (derived from a public phrase, never funded). */
+export const ATTACKER_QOR = "qor1zf45y2l7hvzlc8css9xa4x7jn4kej7qtlfglfr";
 
 /** The one registry this app trusts. A code naming any other registry is refused before any lookup. */
 export const PINNED_REGISTRY: Address = getAddress(proofs.registry);

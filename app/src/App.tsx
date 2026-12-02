@@ -1,35 +1,34 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import QRCode from "qrcode";
-import { keccak256, parseAbi, type Hex } from "viem";
 
-import proofs from "../../contracts/proofs/diana.json";
-import {
-  EXPLORER_TX,
-  PINNED_AUTHORITY,
-  PINNED_REGISTRY,
-  evm,
-  parseScan,
-  placardCode,
-  registryAbi,
-  verify,
-  type Verdict,
-} from "./placard";
-import { confirm, connect, pay, type Confirmation } from "./qorex";
+import { Judges } from "./Judges";
+import { ATTACKER_QOR, PINNED_AUTHORITY, PINNED_REGISTRY, explorerTx, parseScan, placardCode, verify, type Verdict } from "./placard";
+import { confirm, connect, formatQor, pay, parseUqor, type Confirmation } from "./qorex";
 
-type View = "pay" | "print" | "judges";
+const VIEWS = ["pay", "print", "judges"] as const;
+type View = (typeof VIEWS)[number];
+const viewFromHash = (): View => {
+  const v = location.hash.slice(1).toLowerCase();
+  return (VIEWS as readonly string[]).includes(v) ? (v as View) : "pay";
+};
 
 const SAMPLES = [
   { label: "City sticker", code: placardCode("lot-b.meter-7") },
-  { label: "Scammer's sticker: bare address", code: "qor1ma9er53g9l78kgpdvjay3fk5ug7vmyumvxe92k" },
+  { label: "Scammer's sticker: bare address", code: ATTACKER_QOR },
   { label: "Scammer's own registry", code: "placard:v1:0x000000000000000000000000000000000000dead:lot-b.meter-7" },
   { label: "Revoked terminal", code: placardCode("lot-a.meter-12") },
 ];
 
 export function App(): JSX.Element {
-  const [view, setView] = useState<View>(() => (location.hash.slice(1) as View) || "pay");
+  const [view, setView] = useState<View>(viewFromHash);
   useEffect(() => {
-    location.hash = view;
+    history.replaceState(null, "", `#${view}`);
   }, [view]);
+  useEffect(() => {
+    const onHash = () => setView(viewFromHash());
+    window.addEventListener("hashchange", onHash);
+    return () => window.removeEventListener("hashchange", onHash);
+  }, []);
 
   return (
     <main>
@@ -37,7 +36,7 @@ export function App(): JSX.Element {
         <h1>Placard</h1>
         <p className="lede">Scan a payment code and know the city stands behind who it pays.</p>
         <nav>
-          {(["pay", "print", "judges"] as const).map((v) => (
+          {VIEWS.map((v) => (
             <button key={v} className={view === v ? "tab on" : "tab"} onClick={() => setView(v)}>
               {v === "pay" ? "Pay" : v === "print" ? "Print a code" : "Judges"}
             </button>
@@ -58,30 +57,49 @@ function Pay(): JSX.Element {
   const [code, setCode] = useState("");
   const [verdict, setVerdict] = useState<Verdict | null>(null);
   const [busy, setBusy] = useState(false);
+  const [scanning, setScanning] = useState(false);
+  const request = useRef(0);
+  const onScan = useCallback((scanned: string) => {
+    setScanning(false);
+    void check(scanned);
+  }, []);
 
   async function check(raw: string): Promise<void> {
+    const id = ++request.current;
     setCode(raw);
     setVerdict(null);
     setBusy(true);
     try {
-      setVerdict(await verify(parseScan(raw)));
+      const result = await verify(parseScan(raw));
+      if (id === request.current) setVerdict(result);
     } catch (e) {
-      setVerdict({ ok: false, reason: "Could not reach the registry.", detail: String(e) });
+      if (id === request.current) setVerdict({ ok: false, reason: "Could not reach the registry.", detail: String(e) });
     } finally {
-      setBusy(false);
+      if (id === request.current) setBusy(false);
     }
   }
 
   return (
     <section>
       <label htmlFor="code">Scanned code</label>
-      <div className="row">
+      <form
+        className="row"
+        onSubmit={(e) => {
+          e.preventDefault();
+          if (code.trim()) void check(code);
+        }}
+      >
         <input id="code" value={code} placeholder="placard:v1:0x…:lot-b.meter-7" onChange={(e) => setCode(e.target.value)} />
-        <button onClick={() => check(code)} disabled={busy || !code.trim()}>
+        <button type="submit" disabled={busy || !code.trim()}>
           Check
         </button>
-        <Scanner onCode={check} />
-      </div>
+        {"BarcodeDetector" in window && (
+          <button type="button" className="ghost" onClick={() => setScanning(!scanning)}>
+            {scanning ? "Close camera" : "Scan"}
+          </button>
+        )}
+      </form>
+      {scanning && <Scanner onCode={onScan} />}
       <div className="samples">
         {SAMPLES.map((s) => (
           <button key={s.label} className="sample" onClick={() => check(s.code)}>
@@ -90,7 +108,7 @@ function Pay(): JSX.Element {
         ))}
       </div>
       {busy && <p className="muted">Reading the city's registry on chain…</p>}
-      {verdict && (verdict.ok ? <Endorsed verdict={verdict} /> : <Refused verdict={verdict} />)}
+      {verdict && (verdict.ok ? <Endorsed key={code} verdict={verdict} code={code} /> : <Refused verdict={verdict} />)}
     </section>
   );
 }
@@ -105,24 +123,33 @@ function Refused({ verdict }: { verdict: Extract<Verdict, { ok: false }> }): JSX
   );
 }
 
-function Endorsed({ verdict }: { verdict: Extract<Verdict, { ok: true }> }): JSX.Element {
+function Endorsed({ verdict, code }: { verdict: Extract<Verdict, { ok: true }>; code: string }): JSX.Element {
   const [amount, setAmount] = useState("0.5");
+  const [sending, setSending] = useState(false);
   const [status, setStatus] = useState<string | null>(null);
   const [txHash, setTxHash] = useState<string | null>(null);
   const [receipt, setReceipt] = useState<Confirmation | null>(null);
+  const uqor = parseUqor(amount);
 
   async function send(): Promise<void> {
-    setStatus("Waiting for QoreX…");
+    if (sending || uqor === null) return;
+    setSending(true);
     setReceipt(null);
+    setTxHash(null);
     try {
+      setStatus("Re-checking the registry…");
+      const fresh = await verify(parseScan(code));
+      if (!fresh.ok || fresh.payeeQor !== verdict.payeeQor) {
+        throw new Error("The city's registry changed since you scanned. Scan again; nothing was sent.");
+      }
+      setStatus("Waiting for QoreX…");
       const from = await connect();
-      const uqor = BigInt(Math.round(Number(amount) * 1e6));
       const res = await pay(from, verdict.payeeQor, uqor, `placard:${verdict.merchantId}`);
       setTxHash(res.txHash);
-      if (res.code !== 0) throw new Error(`Chain refused the transfer (code ${res.code}).`);
+      if (res.code !== 0) throw new Error(`The chain refused the transfer (code ${res.code}).`);
       setStatus("Sent. Reading it back from the chain…");
-      for (let i = 0; i < 15; i++) {
-        const seen = await confirm(res.txHash, verdict.payeeQor);
+      for (let i = 0; i < 20; i++) {
+        const seen = await confirm(res.txHash, from, verdict.payeeQor, uqor);
         if (seen) {
           setReceipt(seen);
           setStatus(null);
@@ -130,9 +157,11 @@ function Endorsed({ verdict }: { verdict: Extract<Verdict, { ok: true }> }): JSX
         }
         await new Promise((r) => setTimeout(r, 2000));
       }
-      setStatus("Not on chain yet. Check the explorer link.");
+      setStatus("Not visible on chain yet. Use the explorer link to check.");
     } catch (e) {
       setStatus(e instanceof Error ? e.message : String(e));
+    } finally {
+      setSending(false);
     }
   }
 
@@ -147,73 +176,72 @@ function Endorsed({ verdict }: { verdict: Extract<Verdict, { ok: true }> }): JSX
           <code>{verdict.payeeQor}</code>
         </dd>
         <dt>Endorsed until</dt>
-        <dd>{verdict.expiry.toDateString()}</dd>
+        <dd>{verdict.expiry.toISOString().slice(0, 10)} (UTC)</dd>
       </dl>
-      <div className="row">
+      <form
+        className="row"
+        onSubmit={(e) => {
+          e.preventDefault();
+          void send();
+        }}
+      >
         <input aria-label="Amount in QOR" value={amount} onChange={(e) => setAmount(e.target.value)} inputMode="decimal" />
         <span className="unit">QOR</span>
-        <button onClick={send}>Pay with QoreX</button>
-      </div>
+        <button type="submit" disabled={sending || uqor === null}>
+          {sending ? "Paying…" : "Pay with QoreX"}
+        </button>
+      </form>
+      {uqor === null && <p className="bad">Enter an amount like 0.5 (up to 6 decimals).</p>}
       {status && <p className="muted">{status}</p>}
       {txHash && (
         <p className="muted">
           Transaction{" "}
-          <a href={`${EXPLORER_TX}${txHash}`} target="_blank" rel="noreferrer">
-            {txHash.slice(0, 12)}…
+          <a href={explorerTx(txHash)} target="_blank" rel="noreferrer">
+            <code>{txHash.slice(0, 12)}…</code>
           </a>
         </p>
       )}
       {receipt && (
-        <p className="ok">
-          Received by the endorsed payee at block {receipt.height}: {receipt.amount}.{" "}
-          {receipt.hybrid ? "Hybrid-signed (secp256k1 + ML-DSA-87), verified by the chain." : "Not hybrid-signed."}
+        <p className={receipt.hybrid ? "ok" : "bad"}>
+          {formatQor(uqor ?? 0n)} received by the endorsed payee at block {receipt.height}.{" "}
+          {receipt.hybrid
+            ? "The chain verified its secp256k1 and ML-DSA-87 signatures."
+            : "Warning: the chain did not verify an ML-DSA-87 signature on this transfer."}
         </p>
       )}
     </div>
   );
 }
 
-function Scanner({ onCode }: { onCode: (code: string) => void }): JSX.Element | null {
+type Detector = { detect(v: HTMLVideoElement): Promise<{ rawValue: string }[]> };
+
+function Scanner({ onCode }: { onCode: (code: string) => void }): JSX.Element {
   const video = useRef<HTMLVideoElement>(null);
-  const [open, setOpen] = useState(false);
-  const Detector = (window as unknown as { BarcodeDetector?: new (o: object) => { detect(v: HTMLVideoElement): Promise<{ rawValue: string }[]> } })
-    .BarcodeDetector;
+  const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
-    if (!open || !Detector) return;
+    const Ctor = (window as unknown as { BarcodeDetector: new (o: object) => Detector }).BarcodeDetector;
+    const detector = new Ctor({ formats: ["qr_code"] });
     let stream: MediaStream | undefined;
     let stopped = false;
-    const detector = new Detector({ formats: ["qr_code"] });
     (async () => {
       stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "environment" } });
-      if (!video.current) return;
+      if (stopped || !video.current) return;
       video.current.srcObject = stream;
       await video.current.play();
       while (!stopped) {
         const [hit] = await detector.detect(video.current);
-        if (hit) {
-          setOpen(false);
-          onCode(hit.rawValue);
-          return;
-        }
+        if (hit) return onCode(hit.rawValue);
         await new Promise((r) => setTimeout(r, 250));
       }
-    })().catch(() => setOpen(false));
+    })().catch(() => setError("Camera unavailable. Paste the code instead."));
     return () => {
       stopped = true;
       stream?.getTracks().forEach((t) => t.stop());
     };
-  }, [open, Detector, onCode]);
+  }, [onCode]);
 
-  if (!Detector) return null;
-  return (
-    <>
-      <button className="ghost" onClick={() => setOpen(!open)}>
-        {open ? "Close camera" : "Scan"}
-      </button>
-      {open && <video ref={video} className="camera" muted playsInline />}
-    </>
-  );
+  return error ? <p className="bad">{error}</p> : <video ref={video} className="camera" muted playsInline />;
 }
 
 function Print(): JSX.Element {
@@ -223,8 +251,15 @@ function Print(): JSX.Element {
   const code = placardCode(merchantId);
 
   useEffect(() => {
-    QRCode.toString(code, { type: "svg", margin: 1, errorCorrectionLevel: "M" }).then(setSvg);
-    verify(parseScan(code)).then(setVerdict, () => setVerdict(null));
+    let current = true;
+    QRCode.toString(code, { type: "svg", margin: 1, errorCorrectionLevel: "M" }).then((s) => current && setSvg(s));
+    verify(parseScan(code)).then(
+      (v) => current && setVerdict(v),
+      () => current && setVerdict(null),
+    );
+    return () => {
+      current = false;
+    };
   }, [code]);
 
   return (
@@ -244,82 +279,6 @@ function Print(): JSX.Element {
         ML-DSA-87 key, so a sticker printed over this one cannot change it.
       </p>
       {verdict && (verdict.ok ? <p className="ok">Endorsed: pays {verdict.payeeQor}</p> : <p className="bad">{verdict.reason}</p>)}
-    </section>
-  );
-}
-
-type Proof = { name: string; expect: string; hash: Hex; status: string; error?: string };
-const mined = proofs.proofs as Proof[];
-
-const keyStatusAbi = parseAbi(["function pqcKeyStatus(address) view returns (bool, uint8, bytes, bool)"]);
-
-function Judges(): JSX.Element {
-  const [live, setLive] = useState<Record<string, string>>({});
-  const [key, setKey] = useState<string>("reading…");
-
-  useEffect(() => {
-    for (const p of mined) {
-      evm
-        .getTransactionReceipt({ hash: p.hash })
-        .then((r) => setLive((s) => ({ ...s, [p.hash]: r.status })))
-        .catch(() => setLive((s) => ({ ...s, [p.hash]: "unknown" })));
-    }
-    (async () => {
-      const [authority, pinned] = await Promise.all([
-        evm.readContract({ address: PINNED_REGISTRY, abi: registryAbi, functionName: "authority" }),
-        evm.readContract({ address: PINNED_REGISTRY, abi: registryAbi, functionName: "authorityKeyHash" }),
-      ]);
-      const [registered, algorithm, publicKey, proven] = await evm.readContract({
-        address: "0x0000000000000000000000000000000000000a02",
-        abi: keyStatusAbi,
-        functionName: "pqcKeyStatus",
-        args: [authority],
-      });
-      const matches = keccak256(publicKey) === pinned;
-      setKey(
-        `registered ${registered}, algorithm ${algorithm === 1 ? "ML-DSA-87" : algorithm}, ${(publicKey.length - 2) / 2} bytes, possession proven ${proven}, matches the pinned hash ${matches}`,
-      );
-    })().catch(() => setKey("unknown (read failed)"));
-  }, []);
-
-  return (
-    <section>
-      <p>
-        Every row is a transaction mined on diana. The status column is read from the chain now, not from this page's
-        build. A failed read shows as unknown, never as proven.
-      </p>
-      <p>
-        <strong>City's key, via precompile 0x0a02:</strong> {key}
-      </p>
-      <table>
-        <thead>
-          <tr>
-            <th>What was tried</th>
-            <th>Expected</th>
-            <th>On chain now</th>
-            <th>Transaction</th>
-          </tr>
-        </thead>
-        <tbody>
-          {mined.map((p) => {
-            const now = live[p.hash];
-            const matches = now && (p.expect === "success" ? now === "success" : now === "reverted");
-            return (
-              <tr key={p.hash}>
-                <td>{p.name}</td>
-                <td>{p.expect === "success" ? "accepted" : `refused: ${p.expect}`}</td>
-                <td className={now ? (matches ? "ok" : "bad") : "muted"}>{now ?? "reading…"}</td>
-                <td>
-                  <a href={`${EXPLORER_TX}${p.hash}`} target="_blank" rel="noreferrer">
-                    <code>{p.hash.slice(0, 10)}…</code>
-                  </a>
-                </td>
-              </tr>
-            );
-          })}
-        </tbody>
-      </table>
-      {mined.length === 0 && <p className="muted">No proofs mined yet.</p>}
     </section>
   );
 }

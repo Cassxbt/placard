@@ -4,93 +4,93 @@
   "registry": "0x291a798FeA2915744Df024449981f1A6cC27FAF9",
   "authority": "qor17qr0djn7ee0lg88sffdzj2cygp2gttc6fpfhmk",
   "payee": "0xac43320d41f248b82550608Fd36726744b783Ff6",
-  "provedAt": "2026-12-02T15:46:18.274Z",
+  "provedAt": "2026-12-02T16:29:53.346Z",
   "proofs": [
     {
       "name": "Genuine endorsement by the city",
       "expect": "success",
-      "hash": "0xbac3005068708ba7975b84e5af197a101e524b424895089e09a6a157c3bb0414",
+      "hash": "0xa8465d0fd40ba5df47813f975ff2b3355e580da9846b3e883ff8e67fea52d572",
       "status": "success"
     },
     {
       "name": "Replay of the same endorsement",
       "expect": "BadPqcSignature",
-      "hash": "0x49254720ef1910ee17d0ecc08557fe062ca852cc6ecb87173a4c2b4a3d94d268",
+      "hash": "0x8b695cc7f9b62f1f6c1c286ba0275e1f239822c3bd55d3aca52224ab7e290de1",
       "status": "reverted",
       "error": "BadPqcSignature"
     },
     {
-      "name": "City's signature moved to the attacker's account",
+      "name": "City's valid signature for the payee, resubmitted naming the attacker",
       "expect": "BadPqcSignature",
-      "hash": "0x5c6f24fcb91b5b9d3c9fea72c716b37a58840264a6b28d236b8abde96028322f",
+      "hash": "0x9e284c1197b8bd71207f84cb41f5f3b3e4740591a5462aabf76d8e2fc38ee4cc",
       "status": "reverted",
       "error": "BadPqcSignature"
     },
     {
       "name": "Forged signature (random bytes)",
       "expect": "BadPqcSignature",
-      "hash": "0x96e6cf937d1cf49f726d86b21b7d6231e38edefc5513b1e4148241b7ff684a2a",
+      "hash": "0x02aeb5ec0ab5d04107d6962443cf7f8b52ddeaa6929a66f00b9615889487387e",
       "status": "reverted",
       "error": "BadPqcSignature"
     },
     {
       "name": "Valid secp256k1 signature from the city's classical key",
       "expect": "BadPqcSignature",
-      "hash": "0x690b1a2b7d4e57b64a51d9fcdd0d6e15f35ce8b9c914cd2ff6604fcce69b0fe1",
+      "hash": "0x754890c813f52991dd0b59727f68c88b6d1431fef2d167c179edcde05d881b2a",
       "status": "reverted",
       "error": "BadPqcSignature"
     },
     {
       "name": "Endorsement with a spoofed line in the label",
       "expect": "BadLabel",
-      "hash": "0x5611677aa766f5dc619d00f0cd664f28071e33a72a0fd56e075b77a9bf1fe698",
+      "hash": "0x901d079aa8ffea3743897522ddf1732eec18acd2e7ce7ae511cedd3b092b1b85",
       "status": "reverted",
       "error": "BadLabel"
     },
     {
       "name": "Payment through the registry to the endorsed payee",
       "expect": "success",
-      "hash": "0x32eab56a846ec1de348e1d6c4094228b8fc167ce77b5bb2ed6b4080e99764d7a",
+      "hash": "0x7bda4e1c3cf92319f28f5c26bf1d0fec15c35ab67806e5be0b30d47184dca937",
       "status": "success"
     },
     {
       "name": "Payment naming a payee the terminal does not pay",
       "expect": "PayeeChanged",
-      "hash": "0x5482d532e5d5503bc3251d7ad1edd4cc289dbfb5d28b44325261bb45b695be3d",
+      "hash": "0x02103b0fbe075869f1ea0f1717fa9f02795a6c04d06f58479795dc5761c250a6",
       "status": "reverted",
       "error": "PayeeChanged"
     },
     {
       "name": "Revocation by the city",
       "expect": "success",
-      "hash": "0x01217391d2090d2b803b5694c0ba39e32eed08a5891ee2390fe6fd64ed96942f",
+      "hash": "0x55371c34f316d233cb24050378002fdf689091510df9c7707ef0360daa3a0ec4",
       "status": "success"
     },
     {
-      "name": "Older unrelayed endorsement relayed after the revocation",
+      "name": "Valid endorsement signed before the revocation, relayed after it",
       "expect": "BadPqcSignature",
-      "hash": "0x5292806e915fcf6ed2f693e8ca80514c8d997a62f9e0a23eb5ccfdb41c52cadb",
+      "hash": "0x4e40786f2c121da7db1042e27f3fd7d719b3ff7e4ddf2ef3d4e577fe620edef7",
       "status": "reverted",
       "error": "BadPqcSignature"
     },
     {
       "name": "Payment to the revoked terminal",
       "expect": "EndorsementRevoked",
-      "hash": "0x6f8fba48f3e91b50f3e979e84434ca71c06707a2793088425b887f094bae39ef",
+      "hash": "0x51ff27134279f3eea01f77a39f6f7ab482db726fc7780de3f0f0a6563d3725b4",
       "status": "reverted",
       "error": "EndorsementRevoked"
     },
     {
       "name": "Payment to a terminal the city never endorsed",
       "expect": "NotEndorsed",
-      "hash": "0x8b719632d818eb78c5ff6863e7f920ec48b405f4ad02fa8102cedaa8a12fe4ec",
+      "hash": "0xe19c56d175b08c56c080b234ea93b5fb8c0ba1fa050b38e7fdcb06fe83363a43",
       "status": "reverted",
       "error": "NotEndorsed"
     },
     {
       "name": "Endorsement that stays live for the demo",
       "expect": "success",
-      "hash": "0xaa241409d280f5454436652e5c9c622f031185b7058ee9296250556c1f5b7b94",
+      "hash": "0xa2bd2931eb0b251b98660ef5f8134682d309edf643c02005f0a693c7a867cca9",
       "status": "success"
     }
   ]
