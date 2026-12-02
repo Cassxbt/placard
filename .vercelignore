@@ -1,0 +1,10 @@
+**/.env
+**/.env.*
+!**/.env.example
+**/node_modules
+contracts/lib
+contracts/out
+contracts/cache
+contracts/broadcast
+app/dist
+.playwright-mcp
