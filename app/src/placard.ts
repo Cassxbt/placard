@@ -1,10 +1,10 @@
-import { createPublicClient, defineChain, getAddress, http, parseAbi, type Address } from "viem";
+import { createPublicClient, defineChain, fallback, getAddress, http, parseAbi, type Address } from "viem";
 
 import proofs from "../../contracts/proofs/diana.json";
 
 export const COSMOS_CHAIN_ID = "qorechain-diana";
 export const REST_URL = "https://api-testnet.qore.host";
-export const EVM_RPC_URL = "https://evm-testnet.qore.host";
+export const EVM_RPC_URLS = ["https://evm-testnet.qore.host", "https://evm-testnet-2.qore.host"];
 /** The official explorer; `?network=testnet` makes a clean browser open diana, not mainnet. */
 export const explorerTx = (hash: string) => `https://explore.qore.network/tx/${hash}?network=testnet`;
 /** The demo attacker's account (derived from a public phrase, never funded). */
@@ -19,10 +19,11 @@ export const diana = defineChain({
   id: 9800,
   name: "QoreChain diana",
   nativeCurrency: { name: "QOR", symbol: "QOR", decimals: 18 },
-  rpcUrls: { default: { http: [EVM_RPC_URL] } },
+  rpcUrls: { default: { http: EVM_RPC_URLS } },
 });
 
-export const evm = createPublicClient({ chain: diana, transport: http() });
+/** Both public diana nodes, so one node having a bad minute does not blank the page. */
+export const evm = createPublicClient({ chain: diana, transport: fallback(EVM_RPC_URLS.map((u) => http(u)), { retryCount: 2 }) });
 
 export const registryAbi = parseAbi([
   "function lookup(string) view returns (uint8 status, address payee, string payeeQor, string label, uint64 expiry)",

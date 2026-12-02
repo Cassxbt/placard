@@ -5,13 +5,16 @@
  * matches the hash the registry pinned. Exits non-zero on any mismatch.
  */
 import { readFileSync } from "node:fs";
-import { BaseError, createPublicClient, decodeErrorResult, http, keccak256, parseAbi, type Hex } from "viem";
+import { BaseError, createPublicClient, decodeErrorResult, fallback, http, keccak256, parseAbi, type Hex } from "viem";
 
 const file = JSON.parse(readFileSync(new URL("../proofs/diana.json", import.meta.url), "utf8")) as {
   registry: Hex;
   proofs: { name: string; expect: string; hash: Hex }[];
+  payments?: { name: string; hash: string; from: string; to: string; amount: string }[];
 };
-const client = createPublicClient({ transport: http("https://evm-testnet.qore.host") });
+const client = createPublicClient({
+  transport: fallback([http("https://evm-testnet.qore.host"), http("https://evm-testnet-2.qore.host")], { retryCount: 2 }),
+});
 const abi = parseAbi([
   "function authority() view returns (address)",
   "function authorityKeyHash() view returns (bytes32)",
@@ -58,5 +61,15 @@ for (const p of file.proofs) {
   report(receipt.status === "reverted" && reason === p.expect, `${p.name}: ${receipt.status} (${reason}) ${p.hash}`);
 }
 
-console.log(failures ? `\n${failures} check(s) failed.` : `\nAll ${file.proofs.length + 1} checks passed against diana.`);
+for (const p of file.payments ?? []) {
+  const res = await fetch(`https://api-testnet.qore.host/cosmos/tx/v1beta1/txs/${p.hash}`);
+  const tx = res.ok ? ((await res.json()) as { tx_response: { code: number; events: { type: string; attributes: { key: string; value: string }[] }[] } }).tx_response : null;
+  const has = (type: string, pairs: Record<string, string>) =>
+    tx?.events.some((e) => e.type === type && Object.entries(pairs).every(([k, v]) => e.attributes.some((a) => a.key === k && a.value === v))) ?? false;
+  const ok = tx?.code === 0 && has("transfer", { sender: p.from, recipient: p.to, amount: p.amount }) && has("pqc_hybrid_verify", { status: "verified" });
+  report(ok, `${p.name}: ${ok ? "transfer matches, ML-DSA-87 verified by the chain" : "mismatch"} ${p.hash}`);
+}
+
+const total = file.proofs.length + (file.payments?.length ?? 0) + 1;
+console.log(failures ? `\n${failures} check(s) failed.` : `\nAll ${total} checks passed against diana.`);
 process.exit(failures ? 1 : 0);

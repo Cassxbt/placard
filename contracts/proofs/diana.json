@@ -93,5 +93,17 @@
       "hash": "0xa2bd2931eb0b251b98660ef5f8134682d309edf643c02005f0a693c7a867cca9",
       "status": "success"
     }
-  ]
+  ],
+  "payments": [
+    {
+      "name": "Payer's QoreX wallet pays the endorsed payee (hybrid MsgSend)",
+      "hash": "9165F721D2C706652226C81B2B10B23101D695105B0500EEF5FEDE3DE1279734",
+      "from": "qor1uzd9ntrepfpsv9l3gwxtqlhkk2f7y4kdj23270",
+      "to": "qor143pnyr2p7fytsf2svz8axeexw39hs0lkzadcvt",
+      "amount": "500000uqor",
+      "memo": "placard:lot-b.meter-7"
+    }
+  ],
+  "deployBlock": 11154554,
+  "deployTx": "0xec33f82bbe0cf7318999435f8f8ae24022db9b729093a88d2175aa657cfb5d2f"
 }

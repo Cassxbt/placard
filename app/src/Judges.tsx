@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { mldsa87 } from "@qorechain/pqc";
 import { BaseError, decodeErrorResult, decodeFunctionData, keccak256, parseAbi, toBytes, toHex, type Address, type Hex } from "viem";
 
@@ -50,21 +50,40 @@ async function recheckPayment(hash: string): Promise<Live> {
   return { status: tx.code === 0 ? (hybrid ? "success, ML-DSA-87 verified" : "success, no ML-DSA-87") : `code ${tx.code}`, ok: tx.code === 0 && hybrid };
 }
 
-async function keyLine(account: Address, pinned?: Hex): Promise<string> {
+type KeyFacts = { registered: boolean; mldsa: boolean; bytes: number; proven: boolean; pinned?: boolean };
+
+async function keyFacts(account: Address, pinned?: Hex): Promise<KeyFacts> {
   const [registered, algorithm, publicKey, proven] = await evm.readContract({ address: KEY_STATUS, abi, functionName: "pqcKeyStatus", args: [account] });
-  const parts = [
-    registered ? "registered" : "NOT registered",
-    algorithm === 1 ? "ML-DSA-87" : `algorithm ${algorithm}`,
-    `${toBytes(publicKey).length} bytes`,
-    proven ? "possession proven" : "possession NOT proven",
-  ];
-  if (pinned) parts.push(keccak256(publicKey) === pinned ? "matches the hash the registry pinned" : "DOES NOT match the pinned hash");
-  return parts.join(", ");
+  return { registered, mldsa: algorithm === 1, bytes: toBytes(publicKey).length, proven, pinned: pinned ? keccak256(publicKey) === pinned : undefined };
+}
+
+function KeyCard({ who, account, facts }: { who: string; account: string; facts: KeyFacts | null | "error" }): JSX.Element {
+  const chip = (ok: boolean, yes: string, no: string) => <span className={ok ? "chip ok" : "chip bad"}>{ok ? yes : no}</span>;
+  return (
+    <div className="key">
+      <span className="who">{who} · pqcKeyStatus (0x0a02)</span>
+      <div className="mono muted" style={{ marginTop: 8, overflowWrap: "anywhere" }}>{account}</div>
+      <div className="chips">
+        {facts === null && <span className="chip">reading…</span>}
+        {facts === "error" && <span className="chip bad">unknown (read failed)</span>}
+        {facts && facts !== "error" && (
+          <>
+            {chip(facts.registered, "registered", "not registered")}
+            {chip(facts.mldsa, "ML-DSA-87", "other algorithm")}
+            {chip(facts.bytes === 2592, `${facts.bytes.toLocaleString("en-US")} B key`, `${facts.bytes} B key`)}
+            {chip(facts.proven, "possession proven", "possession not proven")}
+            {facts.pinned !== undefined && chip(facts.pinned, "matches pinned hash", "hash mismatch")}
+          </>
+        )}
+      </div>
+    </div>
+  );
 }
 
 export function Judges(): JSX.Element {
   const [live, setLive] = useState<Record<string, Live>>({});
-  const [keys, setKeys] = useState<{ authority: string; payee: string }>({ authority: "reading…", payee: "reading…" });
+  const [city, setCity] = useState<{ account: string; facts: KeyFacts | null | "error" }>({ account: "", facts: null });
+  const [payee, setPayee] = useState<KeyFacts | null | "error">(null);
 
   useEffect(() => {
     for (const p of mined) {
@@ -84,57 +103,73 @@ export function Judges(): JSX.Element {
         evm.readContract({ address: PINNED_REGISTRY, abi, functionName: "authority" }),
         evm.readContract({ address: PINNED_REGISTRY, abi, functionName: "authorityKeyHash" }),
       ]);
-      setKeys({ authority: await keyLine(authority, pinned), payee: await keyLine(proofs.payee as Address) });
-    })().catch(() => setKeys({ authority: "unknown (read failed)", payee: "unknown (read failed)" }));
+      setCity({ account: proofs.authority, facts: await keyFacts(authority, pinned) });
+    })().catch(() => setCity({ account: proofs.authority, facts: "error" }));
+    keyFacts(proofs.payee as Address).then(setPayee, () => setPayee("error"));
   }, []);
 
-  const passed = Object.values(live).filter((l) => l.ok).length;
-  const total = mined.length + payments.length;
+  const rows = [...mined.map((p) => ({ ...p, kind: "EVM · PayeeRegistry" })), ...payments.map((p) => ({ ...p, expect: "success", kind: "Native · QoreX hybrid MsgSend" }))];
+  const passed = rows.filter((r) => live[r.hash]?.ok).length;
+  const read = rows.filter((r) => live[r.hash]).length;
 
   return (
-    <section>
-      <p>
-        Every row is a transaction on diana. Status and revert reason are read from the chain when this page loads, not
-        from its build. A failed read shows as unknown, never as proven.
-      </p>
-      <p className="summary">
-        {passed} of {total} transactions behave as claimed, checked live.
-      </p>
-      <dl>
-        <dt>City's key (0x0a02)</dt>
-        <dd>{keys.authority}</dd>
-        <dt>Payee's key (0x0a02)</dt>
-        <dd>{keys.payee}</dd>
-      </dl>
-      <table>
-        <thead>
-          <tr>
-            <th>What was tried</th>
-            <th>Expected</th>
-            <th>On chain now</th>
-            <th>Transaction</th>
-          </tr>
-        </thead>
-        <tbody>
-          {[...mined.map((p) => ({ ...p, kind: "evm" })), ...payments.map((p) => ({ ...p, expect: "success", kind: "native" }))].map((p) => {
-            const now = live[p.hash];
-            return (
-              <tr key={p.hash}>
-                <td>{p.name}</td>
-                <td>{p.expect === "success" ? "accepted" : `refused: ${p.expect}`}</td>
-                <td className={now ? (now.ok ? "ok" : "bad") : "muted"}>
-                  {now ? `${now.status}${now.reason && now.reason !== "none" ? ` (${now.reason})` : ""}` : "reading…"}
-                </td>
-                <td>
-                  <a href={explorerTx(p.hash)} target="_blank" rel="noreferrer">
-                    <code>{p.hash.slice(0, 10)}…</code>
-                  </a>
-                </td>
-              </tr>
-            );
-          })}
-        </tbody>
-      </table>
+    <section className="page">
+      <div className="judges-hero">
+        <div>
+          <span className="eyebrow reveal d1">Proof · no wallet needed</span>
+          <h1 className="reveal d2">Every claim is a transaction. Re-checked as you watch.</h1>
+          <p className="reveal d3">
+            Each row below was mined on diana. This page re-reads its status, confirms it hit the pinned registry and
+            replays it to decode the exact error it reverted with. A failed read shows as unknown, never as proven.
+            Prefer a terminal? <code>npm run reverify</code> does the same.
+          </p>
+        </div>
+        <div className="scoreboard reveal d3">
+          <div className="big">
+            {passed}
+            <span>/{rows.length}</span>
+          </div>
+          <small>{read < rows.length ? `reading chain… ${read}/${rows.length}` : "behave as claimed, live"}</small>
+        </div>
+      </div>
+
+      <div className="keys reveal d4">
+        <KeyCard who="The city" account={city.account || proofs.authority} facts={city.facts} />
+        <KeyCard who="The endorsed payee" account={(proofs as { payee: string }).payee} facts={payee} />
+      </div>
+
+      <div className="ledger reveal d5">
+        <div className="ledger-row head">
+          <span>#</span>
+          <span>What was tried</span>
+          <span>Expected</span>
+          <span>On chain now</span>
+          <span>Tx</span>
+        </div>
+        {rows.map((p, i) => {
+          const now = live[p.hash];
+          return (
+            <div className="ledger-row" key={p.hash} style={{ animationDelay: `${0.3 + i * 0.04}s` }}>
+              <span className="idx">{String(i + 1).padStart(2, "0")}</span>
+              <span>
+                {p.name}
+                <span className="kind">{p.kind}</span>
+              </span>
+              <span>
+                <span className={p.expect === "success" ? "stamp-badge accept" : "stamp-badge refuse"}>
+                  {p.expect === "success" ? "accepted" : p.expect}
+                </span>
+              </span>
+              <span className={`verdict-cell ${now ? (now.ok ? "ok" : "bad") : "wait"}`}>
+                {now ? `${now.ok ? "✓ " : "✗ "}${now.status}${now.reason && now.reason !== "none" ? ` · ${now.reason}` : ""}` : "reading…"}
+              </span>
+              <a href={explorerTx(p.hash)} target="_blank" rel="noreferrer">
+                <code>{p.hash.replace(/^0x/, "").slice(0, 8)}…</code>
+              </a>
+            </div>
+          );
+        })}
+      </div>
       <ForgeryLab />
     </section>
   );
@@ -169,80 +204,125 @@ async function loadGenuine(): Promise<Sample> {
 const chainVerify = (s: Sample, signature: Uint8Array) =>
   evm.readContract({ address: PQC_VERIFY, abi, functionName: "pqcVerify", args: [toHex(s.publicKey), toHex(signature), toHex(s.message)] });
 
+/** Draws the 4,627 signature bytes as a field; a highlighted cell marks the byte a test changed. */
+function SignatureField({ bytes, mark, tone }: { bytes: Uint8Array | null; mark: number | null; tone: "city" | "stranger" }): JSX.Element {
+  const ref = useRef<HTMLCanvasElement>(null);
+  useEffect(() => {
+    const canvas = ref.current;
+    if (!canvas || !bytes) return;
+    const cols = 104;
+    const rows = Math.ceil(bytes.length / cols);
+    canvas.width = cols;
+    canvas.height = rows;
+    const ctx = canvas.getContext("2d")!;
+    const img = ctx.createImageData(cols, rows);
+    for (let i = 0; i < cols * rows; i++) {
+      const v = i < bytes.length ? bytes[i] : 0;
+      const t = 0.18 + (v / 255) * 0.82;
+      const [r, g, b] = tone === "city" ? [16 * t, 148 * t, 95 * t] : [244 * t, 194 * t, 26 * t];
+      img.data.set(i === mark ? [255, 72, 62, 255] : i < bytes.length ? [r, g, b, 255] : [0, 0, 0, 0], i * 4);
+    }
+    ctx.putImageData(img, 0, 0);
+  }, [bytes, mark, tone]);
+  return <canvas ref={ref} aria-label="ML-DSA-87 signature bytes" />;
+}
+
 /** No wallet needed: the same ML-DSA-87 check, run by this browser (@qorechain/pqc) and by the chain (0x0a01). */
 function ForgeryLab(): JSX.Element {
   const [sample, setSample] = useState<Sample | null>(null);
+  const [shown, setShown] = useState<{ bytes: Uint8Array; mark: number | null; tone: "city" | "stranger" } | null>(null);
   const [rows, setRows] = useState<{ what: string; browser: boolean; chain: boolean | string }[]>([]);
   const [busy, setBusy] = useState(false);
 
   useEffect(() => {
-    loadGenuine().then(setSample, () => setSample(null));
+    loadGenuine().then(
+      (s) => {
+        setSample(s);
+        setShown({ bytes: s.signature, mark: null, tone: "city" });
+      },
+      () => setSample(null),
+    );
   }, []);
 
   async function run(what: string, signature: Uint8Array, browser: boolean): Promise<void> {
     if (!sample) return;
     setBusy(true);
     const chain = await chainVerify(sample, signature).catch(() => "unknown");
-    setRows((r) => [...r, { what, browser, chain }]);
+    setRows((r) => [{ what, browser, chain }, ...r].slice(0, 6));
     setBusy(false);
   }
 
   return (
     <div className="lab">
-      <h2>Try a forgery yourself</h2>
-      <p className="muted">
-        This takes the city's real ML-DSA-87 signature from the mined endorsement above and checks it twice: in your
-        browser with <code>@qorechain/pqc</code>, and on chain with the <code>pqcVerify</code> precompile, against the
-        city's key from <code>pqcKeyStatus</code>.
-      </p>
-      {sample ? <pre className="signed">{sample.text}</pre> : <p className="muted">Loading the signed text from chain…</p>}
-      <div className="row wrap">
-        <button disabled={!sample || busy} onClick={() => sample && run("The city's real signature", sample.signature, mldsa87.verify(sample.publicKey, sample.message, sample.signature))}>
-          Check the real signature
-        </button>
-        <button
-          disabled={!sample || busy}
-          onClick={() => {
-            if (!sample) return;
-            const flipped = sample.signature.slice();
-            flipped[Math.floor(Math.random() * flipped.length)] ^= 1;
-            void run("The real signature with one bit flipped", flipped, mldsa87.verify(sample.publicKey, sample.message, flipped));
-          }}
-        >
-          Flip one bit
-        </button>
-        <button
-          disabled={!sample || busy}
-          onClick={() => {
-            if (!sample) return;
-            const mine = mldsa87.keygen();
-            const forged = mldsa87.sign(mine.secretKey, sample.message);
-            void run("Same text, signed with a fresh ML-DSA-87 key of your own", forged, mldsa87.verify(mine.publicKey, sample.message, forged));
-          }}
-        >
-          Sign it with my own key
-        </button>
+      <div className="lab-copy">
+        <span className="eyebrow">Forgery lab</span>
+        <h2>Try to sign as the city.</h2>
+        <p>
+          This is the city's real ML-DSA-87 signature, taken from the mined endorsement above, over the exact text it
+          signed. Each test checks it twice: in your browser with <code>@qorechain/pqc</code>, and on chain with the{" "}
+          <code>pqcVerify</code> precompile against the key <code>pqcKeyStatus</code> returns for the city.
+        </p>
+        {sample ? <pre className="signed">{sample.text}</pre> : <p className="note">Loading the signed text from diana…</p>}
       </div>
-      {rows.length > 0 && (
-        <table>
-          <thead>
-            <tr>
-              <th>Signature</th>
-              <th>Valid for its own key (browser)</th>
-              <th>Accepted as the city (chain)</th>
-            </tr>
-          </thead>
-          <tbody>
-            {rows.map((r, i) => (
-              <tr key={i}>
-                <td>{r.what}</td>
-                <td>{r.browser ? "yes" : "no"}</td>
-                <td className={r.chain === true ? "ok" : "bad"}>{r.chain === true ? "yes" : r.chain === false ? "no" : r.chain}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      )}
+      <div className="sigcard">
+        <span className="field-label">{shown?.tone === "stranger" ? "Your fresh key's signature · 4,627 bytes" : "The city's signature · 4,627 bytes"}</span>
+        <SignatureField bytes={shown?.bytes ?? null} mark={shown?.mark ?? null} tone={shown?.tone ?? "city"} />
+        <div className="legend">
+          <span>one pixel = one byte</span>
+          <span>{shown?.mark != null ? `byte ${shown.mark.toLocaleString("en-US")} flipped` : "\u00a0"}</span>
+        </div>
+        <div className="lab-actions">
+          <button
+            className="btn"
+            disabled={!sample || busy}
+            onClick={() => {
+              if (!sample) return;
+              setShown({ bytes: sample.signature, mark: null, tone: "city" });
+              void run("The city's real signature", sample.signature, mldsa87.verify(sample.publicKey, sample.message, sample.signature));
+            }}
+          >
+            Verify the real one
+          </button>
+          <button
+            className="btn ghost"
+            disabled={!sample || busy}
+            onClick={() => {
+              if (!sample) return;
+              const flipped = sample.signature.slice();
+              const at = Math.floor(Math.random() * flipped.length);
+              flipped[at] ^= 1 << Math.floor(Math.random() * 8);
+              setShown({ bytes: flipped, mark: at, tone: "city" });
+              void run(`One bit flipped at byte ${at.toLocaleString("en-US")}`, flipped, mldsa87.verify(sample.publicKey, sample.message, flipped));
+            }}
+          >
+            Flip one bit
+          </button>
+          <button
+            className="btn ghost"
+            disabled={!sample || busy}
+            onClick={() => {
+              if (!sample) return;
+              const mine = mldsa87.keygen();
+              const forged = mldsa87.sign(mine.secretKey, sample.message);
+              setShown({ bytes: forged, mark: null, tone: "stranger" });
+              void run("Same text, signed by a fresh ML-DSA-87 key", forged, mldsa87.verify(mine.publicKey, sample.message, forged));
+            }}
+          >
+            Sign with my own key
+          </button>
+        </div>
+        <div className="lab-results">
+          {rows.map((r, i) => (
+            <div className="lab-result" key={`${r.what}-${rows.length - i}`}>
+              <span>{r.what}</span>
+              <span className={`pill ${r.browser ? "yes" : "no"}`}>valid for its key: {r.browser ? "yes" : "no"}</span>
+              <span className={`pill ${r.chain === true ? "yes" : "no"}`}>
+                chain accepts as city: {r.chain === true ? "yes" : r.chain === false ? "no" : r.chain}
+              </span>
+            </div>
+          ))}
+        </div>
+      </div>
     </div>
   );
 }
