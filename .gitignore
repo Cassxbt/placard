@@ -1,0 +1,8 @@
+node_modules/
+.env
+.env.local
+contracts/out/
+contracts/cache/
+contracts/lib/
+app/dist/
+.DS_Store
