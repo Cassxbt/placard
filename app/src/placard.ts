@@ -33,15 +33,15 @@ const STATUS = [
   "BadMerchantId",
   "BadLabel",
   "ZeroPayee",
-  "Expired",
-  "NonceUsed",
+  "EndorsementExpired",
+  "ExpiryTooFar",
   "NotEndorsed",
-  "Revoked",
+  "EndorsementRevoked",
   "PrecompileUnavailable",
   "KeyNotRegistered",
   "KeyNotProven",
   "KeyChanged",
-  "BadSignature",
+  "BadPqcSignature",
 ] as const;
 export type Status = (typeof STATUS)[number];
 
@@ -96,8 +96,8 @@ export async function verify(scan: Scan): Promise<Verdict> {
   });
   const name = STATUS[status] ?? "Unknown";
   if (name === "NotEndorsed") return { ok: false, reason: "The city has not endorsed this terminal.", detail: scan.merchantId };
-  if (name === "Revoked") return { ok: false, reason: "The city has revoked this terminal.", detail: `It last paid ${payeeQor}.` };
-  if (name === "Expired") return { ok: false, reason: "This terminal's endorsement has expired.", detail: scan.merchantId };
+  if (name === "EndorsementRevoked") return { ok: false, reason: "The city has revoked this terminal.", detail: `It last paid ${payeeQor}.` };
+  if (name === "EndorsementExpired") return { ok: false, reason: "This terminal's endorsement has expired.", detail: scan.merchantId };
   if (name !== "Ok") return { ok: false, reason: `Registry answered ${name}.` };
   return { ok: true, merchantId: scan.merchantId, payee, payeeQor, label, expiry: new Date(Number(expiry) * 1000) };
 }

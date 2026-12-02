@@ -8,7 +8,9 @@ pragma solidity ^0.8.24;
 /// quantum-broken secp256k1 key cannot add or redirect a single terminal.
 /// @dev The authority signs `endorsementText(...)` or `revocationText(...)` with QoreChain
 /// message signing v1: ML-DSA-87 over "qorechain-msg-v1|<chain id>|" followed by the text.
-/// Anyone may relay a signed endorsement; the signature, not msg.sender, is the authority.
+/// Anyone may relay a signed text; the signature, not msg.sender, is the authority. Each text
+/// names the terminal's next revision, so it is valid once, and only against the state it shows.
+/// Testnet only: the 0x0a01 and 0x0a02 precompiles are not active on mainnet, where every check fails closed.
 contract PayeeRegistry {
     address internal constant PQC_VERIFY = 0x0000000000000000000000000000000000000a01;
     address internal constant PQC_KEY_STATUS = 0x0000000000000000000000000000000000000a02;
@@ -19,20 +21,22 @@ contract PayeeRegistry {
     uint256 internal constant MAX_MERCHANT_ID_LENGTH = 64;
     uint256 internal constant MAX_LABEL_LENGTH = 80;
 
+    uint256 internal constant MAX_TERM = 730 days;
+
     enum Status {
         Ok,
         BadMerchantId,
         BadLabel,
         ZeroPayee,
-        Expired,
-        NonceUsed,
+        EndorsementExpired,
+        ExpiryTooFar,
         NotEndorsed,
-        Revoked,
+        EndorsementRevoked,
         PrecompileUnavailable,
         KeyNotRegistered,
         KeyNotProven,
         KeyChanged,
-        BadSignature
+        BadPqcSignature
     }
 
     struct Endorsement {
@@ -46,7 +50,7 @@ contract PayeeRegistry {
     error BadLabel();
     error ZeroPayee();
     error EndorsementExpired();
-    error NonceUsed();
+    error ExpiryTooFar();
     error NotEndorsed();
     error EndorsementRevoked();
     error PrecompileUnavailable();
@@ -54,10 +58,12 @@ contract PayeeRegistry {
     error KeyNotProven();
     error KeyChanged();
     error BadPqcSignature();
+    error PayeeChanged();
+    error ZeroAmount();
     error PaymentFailed();
 
-    event Endorsed(bytes32 indexed merchantKey, string merchantId, address indexed payee, string label, uint64 expiry, bytes32 nonce);
-    event Revoked(bytes32 indexed merchantKey, string merchantId, address indexed payee, bytes32 nonce);
+    event Endorsed(bytes32 indexed merchantKey, string merchantId, address indexed payee, string label, uint64 expiry, uint256 revision);
+    event Revoked(bytes32 indexed merchantKey, string merchantId, address indexed payee, uint256 revision);
     event Paid(bytes32 indexed merchantKey, string merchantId, address indexed payee, address indexed payer, uint256 amount);
 
     address public immutable authority;
@@ -65,11 +71,14 @@ contract PayeeRegistry {
     string public chainId;
 
     mapping(bytes32 => Endorsement) internal endorsements;
-    mapping(bytes32 => bool) public usedNonces;
+    /// @notice Changes made to each terminal so far. Every signed text names the next revision,
+    /// so a signature made against any earlier state of the terminal can never be relayed later.
+    mapping(bytes32 => uint256) public revision;
 
     /// @param authority_ The authority's account (its qor1 and 0x forms are the same 20 bytes).
-    /// @param authorityKeyHash_ keccak256 of the authority's registered ML-DSA-87 public key.
-    /// Pinning it means a key rotated by whoever controls the classical key is refused.
+    /// @param authorityKeyHash_ keccak256 of the authority's registered ML-DSA-87 public key. The
+    /// registry refuses any other key, so the authority cannot be swapped by changing registry state.
+    /// A rotated key needs a new registry: authority and key are fixed for this deployment's life.
     /// @param chainId_ The Cosmos chain id the authority signs under, e.g. "qorechain-diana".
     constructor(address authority_, bytes32 authorityKeyHash_, string memory chainId_) {
         authority = authority_;
@@ -82,30 +91,32 @@ contract PayeeRegistry {
         address payee,
         string calldata label,
         uint64 expiry,
-        bytes32 nonce,
         bytes calldata signature
     ) external {
-        _require(checkEndorse(merchantId, payee, label, expiry, nonce, signature));
-        usedNonces[nonce] = true;
+        _require(checkEndorse(merchantId, payee, label, expiry, signature));
         bytes32 key = keccak256(bytes(merchantId));
+        uint256 rev = ++revision[key];
         endorsements[key] = Endorsement(payee, expiry, false, label);
-        emit Endorsed(key, merchantId, payee, label, expiry, nonce);
+        emit Endorsed(key, merchantId, payee, label, expiry, rev);
     }
 
-    function revoke(string calldata merchantId, bytes32 nonce, bytes calldata signature) external {
-        _require(checkRevoke(merchantId, nonce, signature));
-        usedNonces[nonce] = true;
+    function revoke(string calldata merchantId, bytes calldata signature) external {
+        _require(checkRevoke(merchantId, signature));
         bytes32 key = keccak256(bytes(merchantId));
+        uint256 rev = ++revision[key];
         endorsements[key].revoked = true;
-        emit Revoked(key, merchantId, endorsements[key].payee, nonce);
+        emit Revoked(key, merchantId, endorsements[key].payee, rev);
     }
 
-    /// @notice Pays the endorsed payee of `merchantId`, or reverts if it is unknown, revoked or expired.
-    function payEndorsed(string calldata merchantId) external payable {
+    /// @notice Pays the endorsed payee of `merchantId`. Reverts if the terminal is unknown, revoked or
+    /// expired, or if it no longer pays `expectedPayee`, the account the payer was shown.
+    function payEndorsed(string calldata merchantId, address expectedPayee) external payable {
+        if (msg.value == 0) revert ZeroAmount();
         bytes32 key = keccak256(bytes(merchantId));
         Endorsement storage e = endorsements[key];
         _require(_standing(e));
         address payee = e.payee;
+        if (payee != expectedPayee) revert PayeeChanged();
         (bool ok,) = payee.call{value: msg.value}("");
         if (!ok) revert PaymentFailed();
         emit Paid(key, merchantId, payee, msg.sender, msg.value);
@@ -133,56 +144,54 @@ contract PayeeRegistry {
         address payee,
         string calldata label,
         uint64 expiry,
-        bytes32 nonce,
         bytes calldata signature
     ) public view returns (Status) {
         if (!_validMerchantId(merchantId)) return Status.BadMerchantId;
         if (!_validLabel(label)) return Status.BadLabel;
         if (payee == address(0)) return Status.ZeroPayee;
-        if (expiry <= block.timestamp) return Status.Expired;
-        if (usedNonces[nonce]) return Status.NonceUsed;
-        return _verifyAuthority(bytes(endorsementText(merchantId, payee, label, expiry, nonce)), signature);
+        if (expiry <= block.timestamp) return Status.EndorsementExpired;
+        if (expiry > block.timestamp + MAX_TERM) return Status.ExpiryTooFar;
+        return _verifyAuthority(bytes(endorsementText(merchantId, payee, label, expiry)), signature);
     }
 
     /// @notice Free dry run of `revoke`.
-    function checkRevoke(string calldata merchantId, bytes32 nonce, bytes calldata signature)
-        public
-        view
-        returns (Status)
-    {
+    function checkRevoke(string calldata merchantId, bytes calldata signature) public view returns (Status) {
         Endorsement storage e = endorsements[keccak256(bytes(merchantId))];
         if (e.payee == address(0)) return Status.NotEndorsed;
-        if (e.revoked) return Status.Revoked;
-        if (usedNonces[nonce]) return Status.NonceUsed;
-        return _verifyAuthority(bytes(revocationText(merchantId, nonce)), signature);
+        if (e.revoked) return Status.EndorsementRevoked;
+        return _verifyAuthority(bytes(revocationText(merchantId)), signature);
     }
 
-    /// @notice The exact text the authority signs to endorse a payee. QoreX shows it verbatim.
-    function endorsementText(
-        string calldata merchantId,
-        address payee,
-        string calldata label,
-        uint64 expiry,
-        bytes32 nonce
-    ) public view returns (string memory) {
+    /// @notice The exact text the authority signs to endorse a payee, valid only against the
+    /// terminal's current state. QoreX shows it verbatim. Refuses inputs that could fake a line.
+    function endorsementText(string calldata merchantId, address payee, string calldata label, uint64 expiry)
+        public
+        view
+        returns (string memory)
+    {
+        if (!_validMerchantId(merchantId)) revert BadMerchantId();
+        if (!_validLabel(label)) revert BadLabel();
+        address current = endorsements[keccak256(bytes(merchantId))].payee;
         return string.concat(
             _header("ENDORSE", merchantId),
             "payee_qor=", toQor(payee), "\n",
             "payee_evm=", _hex(abi.encodePacked(payee)), "\n",
-            "expiry=", _decimal(expiry), "\n",
-            "nonce=", _hex(abi.encodePacked(nonce)), "\n",
+            "replaces_qor=", current == address(0) ? "none" : toQor(current), "\n",
+            "expires_utc=", _date(expiry), "\n",
+            "expiry_unix=", _decimal(expiry), "\n",
             "label=", label
         );
     }
 
     /// @notice The exact text the authority signs to revoke a terminal's current payee.
-    function revocationText(string calldata merchantId, bytes32 nonce) public view returns (string memory) {
+    function revocationText(string calldata merchantId) public view returns (string memory) {
+        if (!_validMerchantId(merchantId)) revert BadMerchantId();
         address payee = endorsements[keccak256(bytes(merchantId))].payee;
+        if (payee == address(0)) revert NotEndorsed();
         return string.concat(
             _header("REVOKE", merchantId),
             "payee_qor=", toQor(payee), "\n",
-            "payee_evm=", _hex(abi.encodePacked(payee)), "\n",
-            "nonce=", _hex(abi.encodePacked(nonce))
+            "payee_evm=", _hex(abi.encodePacked(payee))
         );
     }
 
@@ -219,7 +228,8 @@ contract PayeeRegistry {
             "chain=", chainId, "\n",
             "evm_chain_id=", _decimal(block.chainid), "\n",
             "registry=", _hex(abi.encodePacked(address(this))), "\n",
-            "merchant_id=", merchantId, "\n"
+            "merchant_id=", merchantId, "\n",
+            "revision=", _decimal(revision[keccak256(bytes(merchantId))] + 1), "\n"
         );
     }
 
@@ -233,18 +243,18 @@ contract PayeeRegistry {
         }
         if (!possessionProven) return Status.KeyNotProven;
         if (keccak256(publicKey) != authorityKeyHash) return Status.KeyChanged;
-        if (signature.length != ML_DSA_87_SIGNATURE_LENGTH) return Status.BadSignature;
+        if (signature.length != ML_DSA_87_SIGNATURE_LENGTH) return Status.BadPqcSignature;
 
         bytes memory message = abi.encodePacked("qorechain-msg-v1|", chainId, "|", text);
         (ok, ret) = PQC_VERIFY.staticcall(abi.encodeWithSignature("pqcVerify(bytes,bytes,bytes)", publicKey, signature, message));
         if (!ok || ret.length != 32) return Status.PrecompileUnavailable;
-        return abi.decode(ret, (bool)) ? Status.Ok : Status.BadSignature;
+        return abi.decode(ret, (bool)) ? Status.Ok : Status.BadPqcSignature;
     }
 
     function _standing(Endorsement storage e) internal view returns (Status) {
         if (e.payee == address(0)) return Status.NotEndorsed;
-        if (e.revoked) return Status.Revoked;
-        if (e.expiry <= block.timestamp) return Status.Expired;
+        if (e.revoked) return Status.EndorsementRevoked;
+        if (e.expiry <= block.timestamp) return Status.EndorsementExpired;
         return Status.Ok;
     }
 
@@ -253,10 +263,10 @@ contract PayeeRegistry {
         if (status == Status.BadMerchantId) revert BadMerchantId();
         if (status == Status.BadLabel) revert BadLabel();
         if (status == Status.ZeroPayee) revert ZeroPayee();
-        if (status == Status.Expired) revert EndorsementExpired();
-        if (status == Status.NonceUsed) revert NonceUsed();
+        if (status == Status.EndorsementExpired) revert EndorsementExpired();
+        if (status == Status.ExpiryTooFar) revert ExpiryTooFar();
         if (status == Status.NotEndorsed) revert NotEndorsed();
-        if (status == Status.Revoked) revert EndorsementRevoked();
+        if (status == Status.EndorsementRevoked) revert EndorsementRevoked();
         if (status == Status.PrecompileUnavailable) revert PrecompileUnavailable();
         if (status == Status.KeyNotRegistered) revert KeyNotRegistered();
         if (status == Status.KeyNotProven) revert KeyNotProven();
@@ -317,5 +327,23 @@ contract PayeeRegistry {
         bytes memory out = new bytes(length);
         for (; value != 0; value /= 10) out[--length] = bytes1(uint8(48 + value % 10));
         return string(out);
+    }
+
+    /// @dev YYYY-MM-DD in UTC (days-to-civil, H. Hinnant), so a clerk reads the term, not a unix integer.
+    function _date(uint256 timestamp) internal pure returns (string memory) {
+        uint256 z = timestamp / 86400 + 719468;
+        uint256 era = z / 146097;
+        uint256 doe = z - era * 146097;
+        uint256 yoe = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365;
+        uint256 doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+        uint256 mp = (5 * doy + 2) / 153;
+        uint256 day = doy - (153 * mp + 2) / 5 + 1;
+        uint256 month = mp < 10 ? mp + 3 : mp - 9;
+        uint256 year = yoe + era * 400 + (month <= 2 ? 1 : 0);
+        return string.concat(_decimal(year), "-", _pad2(month), "-", _pad2(day));
+    }
+
+    function _pad2(uint256 value) internal pure returns (string memory) {
+        return value < 10 ? string.concat("0", _decimal(value)) : _decimal(value);
     }
 }

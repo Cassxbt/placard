@@ -5,7 +5,7 @@
  * matches the hash the registry pinned. Exits non-zero on any mismatch.
  */
 import { readFileSync } from "node:fs";
-import { createPublicClient, decodeErrorResult, http, keccak256, parseAbi, type Hex } from "viem";
+import { BaseError, createPublicClient, decodeErrorResult, http, keccak256, parseAbi, type Hex } from "viem";
 
 const file = JSON.parse(readFileSync(new URL("../proofs/diana.json", import.meta.url), "utf8")) as {
   registry: Hex;
@@ -17,9 +17,9 @@ const abi = parseAbi([
   "function authorityKeyHash() view returns (bytes32)",
   "function pqcKeyStatus(address) view returns (bool, uint8, bytes, bool)",
   "error BadMerchantId()", "error BadLabel()", "error ZeroPayee()", "error EndorsementExpired()",
-  "error NonceUsed()", "error NotEndorsed()", "error EndorsementRevoked()", "error PrecompileUnavailable()",
+  "error ExpiryTooFar()", "error NotEndorsed()", "error EndorsementRevoked()", "error PrecompileUnavailable()",
   "error KeyNotRegistered()", "error KeyNotProven()", "error KeyChanged()", "error BadPqcSignature()",
-  "error PaymentFailed()",
+  "error PayeeChanged()", "error ZeroAmount()", "error PaymentFailed()",
 ]);
 
 let failures = 0;
@@ -50,10 +50,10 @@ for (const p of file.proofs) {
   const tx = await client.getTransaction({ hash: p.hash });
   let reason = "none";
   try {
-    await client.call({ to: tx.to!, data: tx.input, account: tx.from, value: tx.value, blockNumber: receipt.blockNumber - 1n });
+    await client.call({ to: tx.to!, data: tx.input, account: tx.from, value: tx.value, gas: tx.gas, blockNumber: receipt.blockNumber - 1n });
   } catch (e) {
-    const data = (e as { cause?: { data?: Hex } }).cause?.data;
-    if (data) reason = decodeErrorResult({ abi, data }).errorName;
+    const data = (e as BaseError).walk((x) => typeof (x as { data?: unknown }).data === "string") as { data?: Hex } | null;
+    if (data?.data) reason = decodeErrorResult({ abi, data: data.data }).errorName;
   }
   report(receipt.status === "reverted" && reason === p.expect, `${p.name}: ${receipt.status} (${reason}) ${p.hash}`);
 }

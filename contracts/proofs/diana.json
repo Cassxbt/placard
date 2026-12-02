@@ -1,9 +1,97 @@
 {
   "chain": "qorechain-diana",
   "evmChainId": 9800,
-  "registry": "0xd649244Bf5aD6039AD35e87dFdFA76c1c521fF8b",
+  "registry": "0x291a798FeA2915744Df024449981f1A6cC27FAF9",
   "authority": "qor17qr0djn7ee0lg88sffdzj2cygp2gttc6fpfhmk",
   "payee": "0xac43320d41f248b82550608Fd36726744b783Ff6",
-  "provedAt": null,
-  "proofs": []
+  "provedAt": "2026-12-02T15:46:18.274Z",
+  "proofs": [
+    {
+      "name": "Genuine endorsement by the city",
+      "expect": "success",
+      "hash": "0xbac3005068708ba7975b84e5af197a101e524b424895089e09a6a157c3bb0414",
+      "status": "success"
+    },
+    {
+      "name": "Replay of the same endorsement",
+      "expect": "BadPqcSignature",
+      "hash": "0x49254720ef1910ee17d0ecc08557fe062ca852cc6ecb87173a4c2b4a3d94d268",
+      "status": "reverted",
+      "error": "BadPqcSignature"
+    },
+    {
+      "name": "City's signature moved to the attacker's account",
+      "expect": "BadPqcSignature",
+      "hash": "0x5c6f24fcb91b5b9d3c9fea72c716b37a58840264a6b28d236b8abde96028322f",
+      "status": "reverted",
+      "error": "BadPqcSignature"
+    },
+    {
+      "name": "Forged signature (random bytes)",
+      "expect": "BadPqcSignature",
+      "hash": "0x96e6cf937d1cf49f726d86b21b7d6231e38edefc5513b1e4148241b7ff684a2a",
+      "status": "reverted",
+      "error": "BadPqcSignature"
+    },
+    {
+      "name": "Valid secp256k1 signature from the city's classical key",
+      "expect": "BadPqcSignature",
+      "hash": "0x690b1a2b7d4e57b64a51d9fcdd0d6e15f35ce8b9c914cd2ff6604fcce69b0fe1",
+      "status": "reverted",
+      "error": "BadPqcSignature"
+    },
+    {
+      "name": "Endorsement with a spoofed line in the label",
+      "expect": "BadLabel",
+      "hash": "0x5611677aa766f5dc619d00f0cd664f28071e33a72a0fd56e075b77a9bf1fe698",
+      "status": "reverted",
+      "error": "BadLabel"
+    },
+    {
+      "name": "Payment through the registry to the endorsed payee",
+      "expect": "success",
+      "hash": "0x32eab56a846ec1de348e1d6c4094228b8fc167ce77b5bb2ed6b4080e99764d7a",
+      "status": "success"
+    },
+    {
+      "name": "Payment naming a payee the terminal does not pay",
+      "expect": "PayeeChanged",
+      "hash": "0x5482d532e5d5503bc3251d7ad1edd4cc289dbfb5d28b44325261bb45b695be3d",
+      "status": "reverted",
+      "error": "PayeeChanged"
+    },
+    {
+      "name": "Revocation by the city",
+      "expect": "success",
+      "hash": "0x01217391d2090d2b803b5694c0ba39e32eed08a5891ee2390fe6fd64ed96942f",
+      "status": "success"
+    },
+    {
+      "name": "Older unrelayed endorsement relayed after the revocation",
+      "expect": "BadPqcSignature",
+      "hash": "0x5292806e915fcf6ed2f693e8ca80514c8d997a62f9e0a23eb5ccfdb41c52cadb",
+      "status": "reverted",
+      "error": "BadPqcSignature"
+    },
+    {
+      "name": "Payment to the revoked terminal",
+      "expect": "EndorsementRevoked",
+      "hash": "0x6f8fba48f3e91b50f3e979e84434ca71c06707a2793088425b887f094bae39ef",
+      "status": "reverted",
+      "error": "EndorsementRevoked"
+    },
+    {
+      "name": "Payment to a terminal the city never endorsed",
+      "expect": "NotEndorsed",
+      "hash": "0x8b719632d818eb78c5ff6863e7f920ec48b405f4ad02fa8102cedaa8a12fe4ec",
+      "status": "reverted",
+      "error": "NotEndorsed"
+    },
+    {
+      "name": "Endorsement that stays live for the demo",
+      "expect": "success",
+      "hash": "0xaa241409d280f5454436652e5c9c622f031185b7058ee9296250556c1f5b7b94",
+      "status": "success"
+    }
+  ]
 }
