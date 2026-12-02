@@ -1,6 +1,14 @@
 # Placard
 
+[![CI](https://github.com/Cassxbt/placard/actions/workflows/ci.yml/badge.svg)](https://github.com/Cassxbt/placard/actions/workflows/ci.yml)
+![forge tests](https://img.shields.io/badge/forge_tests-31_passing-2fd08c)
+![reverify](https://img.shields.io/badge/reverify-16%2F16_on_diana-2fd08c)
+![network](https://img.shields.io/badge/QoreChain-diana_testnet-7c5cff)
+![licence](https://img.shields.io/badge/licence-Apache--2.0-blue)
+
 Printed payment codes the city stands behind.
+
+[![Placard demo video, 2:43](docs/cover.png)](https://youtu.be/wWusNny8Lu4)
 
 > A scammer's sticker can cover a parking meter's QR code. It cannot make the city vouch for the scammer.
 
@@ -14,8 +22,8 @@ Scammers print their own payment QR codes and paste them over parking meters, sh
 | **Registry** | [`0x291a798FeA2915744Df024449981f1A6cC27FAF9`](https://explore.qore.network/tx/0xec33f82bbe0cf7318999435f8f8ae24022db9b729093a88d2175aa657cfb5d2f?network=testnet) (deploy tx, block 11,154,554) |
 | **Accepted** | City endorses `lot-a.meter-12`: [`0xa8465d0f…`](https://explore.qore.network/tx/0xa8465d0fd40ba5df47813f975ff2b3355e580da9846b3e883ff8e67fea52d572?network=testnet) |
 | **Refused** | A valid secp256k1 signature from the city's own classical key: [`0x754890c8…`](https://explore.qore.network/tx/0x754890c813f52991dd0b59727f68c88b6d1431fef2d167c179edcde05d881b2a?network=testnet) reverts `BadPqcSignature` |
-| **QoreX payment** | Hybrid-signed `MsgSend` from a QoreX wallet, `pqc_hybrid_verify status=verified`: [`9165F721…`](https://explore.qore.network/tx/9165F721D2C706652226C81B2B10B23101D695105B0500EEF5FEDE3DE1279734?network=testnet) |
-| **Demo video** | (link added at submission) |
+| **QoreX payment** | Hybrid-signed `MsgSend` from a QoreX wallet, `pqc_hybrid_verify status=verified`: [`9165F721…`](https://explore.qore.network/tx/9165F721D2C706652226C81B2B10B23101D695105B0500EEF5FEDE3DE1279734?network=testnet); the one recorded in the demo video: [`0735F502…`](https://explore.qore.network/tx/0735F5028D2F1B21ED49B44D3054C8015AED32EF5C7CAF1F535010056F8F9DAB?network=testnet) (block 11,169,012) |
+| **Demo video** | [youtu.be/wWusNny8Lu4](https://youtu.be/wWusNny8Lu4) (2:43): the sticker scam, the city-signed registry, a live QoreX payment, every attack refused, and the forgery lab |
 | **Built by** | `cassxbt` |
 
 ## The fastest way to judge Placard needs no wallet
