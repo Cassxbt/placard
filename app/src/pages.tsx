@@ -155,6 +155,7 @@ const TESTS = [
 
 export function PayPage(): JSX.Element {
   const [code, setCode] = useState("");
+  const [checked, setChecked] = useState("");
   const [verdict, setVerdict] = useState<Verdict | null>(null);
   const [busy, setBusy] = useState(false);
   const [scanning, setScanning] = useState(false);
@@ -163,6 +164,7 @@ export function PayPage(): JSX.Element {
   const check = useCallback(async (raw: string) => {
     const id = ++request.current;
     setCode(raw);
+    setChecked(raw);
     setVerdict(null);
     setBusy(true);
     try {
@@ -174,6 +176,21 @@ export function PayPage(): JSX.Element {
       if (id === request.current) setBusy(false);
     }
   }, []);
+
+  // A verdict belongs to the code that was checked: editing the code withdraws it, so a green
+  // plate can never sit beside a different code.
+  const edit = (next: string) => {
+    request.current++;
+    setCode(next);
+    setVerdict(null);
+    setBusy(false);
+  };
+
+  // #/pay?code=… arrives from the Print and Registry pages, already filled in and checked.
+  useEffect(() => {
+    const preset = new URLSearchParams(location.hash.split("?")[1] ?? "").get("code");
+    if (preset) void check(preset);
+  }, [check]);
 
   const onScan = useCallback(
     (scanned: string) => {
@@ -205,7 +222,7 @@ export function PayPage(): JSX.Element {
               if (code.trim()) void check(code);
             }}
           >
-            <input id="code" className="input" value={code} placeholder="placard:v1:0x…:lot-b.meter-7" onChange={(e) => setCode(e.target.value)} />
+            <input id="code" className="input" value={code} placeholder="placard:v1:0x…:lot-b.meter-7" onChange={(e) => edit(e.target.value)} />
             <button className="btn" type="submit" disabled={busy || !code.trim()}>
               Check
             </button>
@@ -234,7 +251,7 @@ export function PayPage(): JSX.Element {
         <div className="console-out" aria-live="polite">
           {busy && <Pending />}
           {!busy && !verdict && <Idle />}
-          {!busy && verdict && (verdict.ok ? <Endorsed key={code} verdict={verdict} code={code} /> : <Refused verdict={verdict} />)}
+          {!busy && verdict && (verdict.ok ? <Endorsed key={checked} verdict={verdict} code={checked} /> : <Refused verdict={verdict} />)}
         </div>
       </div>
     </section>
@@ -420,6 +437,49 @@ const eventsAbi = parseAbi([
 type Event = { kind: "Endorsed" | "Revoked"; merchantId: string; label?: string; revision: bigint; block: bigint; hash: Hex };
 type Terminal = { merchantId: string; label: string; payeeQor: string; status: string; expiry: Date | null; revision: bigint };
 
+/**
+ * Every transaction that emitted a registry event up to block 11,164,937, read from their receipts:
+ * diana's RPC nodes refuse eth_getLogs over more than 10,000 blocks, so scanning from deployment
+ * stops working a few hours after it. Newer events come from a scan of the latest blocks.
+ */
+const EVENT_TXS: Hex[] = [
+  "0xbac3005068708ba7975b84e5af197a101e524b424895089e09a6a157c3bb0414",
+  "0x32eab56a846ec1de348e1d6c4094228b8fc167ce77b5bb2ed6b4080e99764d7a",
+  "0x01217391d2090d2b803b5694c0ba39e32eed08a5891ee2390fe6fd64ed96942f",
+  "0xaa241409d280f5454436652e5c9c622f031185b7058ee9296250556c1f5b7b94",
+  "0xa8465d0fd40ba5df47813f975ff2b3355e580da9846b3e883ff8e67fea52d572",
+  "0x7bda4e1c3cf92319f28f5c26bf1d0fec15c35ab67806e5be0b30d47184dca937",
+  "0x55371c34f316d233cb24050378002fdf689091510df9c7707ef0360daa3a0ec4",
+  "0xa2bd2931eb0b251b98660ef5f8134682d309edf643c02005f0a693c7a867cca9",
+];
+const RECENT_BLOCKS = 9_500n;
+
+type RawLog = { address: string; data: Hex; topics: [Hex, ...Hex[]] | []; blockNumber: bigint | null; transactionHash: Hex | null; logIndex: number | null };
+
+async function registryEvents(): Promise<Event[]> {
+  const pinned = await Promise.all(EVENT_TXS.map((hash) => evm.getTransactionReceipt({ hash }).then((r) => r.logs as RawLog[])));
+  const head = await evm.getBlockNumber();
+  const recent = (await evm
+    .getLogs({ address: PINNED_REGISTRY, events: eventsAbi, fromBlock: head > RECENT_BLOCKS ? head - RECENT_BLOCKS : 0n, toBlock: head })
+    .catch(() => [])) as RawLog[];
+  const seen = new Set<string>();
+  const evs: Event[] = [];
+  for (const l of [...pinned.flat(), ...recent]) {
+    const id = `${l.transactionHash}-${l.logIndex}`;
+    if (l.address.toLowerCase() !== PINNED_REGISTRY.toLowerCase() || seen.has(id)) continue;
+    seen.add(id);
+    let d;
+    try {
+      d = decodeEventLog({ abi: eventsAbi, data: l.data, topics: l.topics });
+    } catch {
+      continue; // a payment event from the same registry: not part of the endorsement history
+    }
+    const a = d.args as { merchantId: string; label?: string; revision: bigint };
+    evs.push({ kind: d.eventName, merchantId: a.merchantId, label: a.label, revision: a.revision, block: l.blockNumber!, hash: l.transactionHash! });
+  }
+  return evs.sort((x, y) => (x.block === y.block ? 0 : x.block > y.block ? -1 : 1));
+}
+
 export function RegistryPage(): JSX.Element {
   const [events, setEvents] = useState<Event[] | null>(null);
   const [terminals, setTerminals] = useState<Terminal[]>([]);
@@ -427,13 +487,8 @@ export function RegistryPage(): JSX.Element {
 
   useEffect(() => {
     (async () => {
-      const logs = await evm.getLogs({ address: PINNED_REGISTRY, events: eventsAbi, fromBlock: BigInt(proofs.deployBlock), toBlock: "latest" });
-      const evs: Event[] = logs.map((l) => {
-        const d = decodeEventLog({ abi: eventsAbi, data: l.data, topics: l.topics });
-        const a = d.args as { merchantId: string; label?: string; revision: bigint };
-        return { kind: d.eventName, merchantId: a.merchantId, label: a.label, revision: a.revision, block: l.blockNumber!, hash: l.transactionHash! };
-      });
-      setEvents(evs.reverse());
+      const evs = await registryEvents();
+      setEvents(evs);
       const ids = [...new Set(evs.map((e) => e.merchantId))];
       const rows = await Promise.all(
         ids.map(async (id) => {
@@ -473,11 +528,11 @@ export function RegistryPage(): JSX.Element {
             </div>
             <b>{t.label}</b>
             <dl>
-              <dt>Pays</dt>
+              <dt>{t.status === "Revoked" ? "Paid" : "Pays"}</dt>
               <dd>
                 <code>{t.payeeQor}</code>
               </dd>
-              <dt>Until</dt>
+              <dt>{t.status === "Revoked" ? "Was until" : "Until"}</dt>
               <dd>{t.expiry ? `${t.expiry.toISOString().slice(0, 10)} UTC` : "—"}</dd>
               <dt>Revision</dt>
               <dd>{t.revision.toString()}</dd>

@@ -17,10 +17,12 @@ export type Path = (typeof ROUTES)[number]["path"];
 
 const LEGACY: Record<string, Path> = { "#pay": "/pay", "#print": "/print", "#judges": "/proof" };
 
+/** Routes live in the hash; a bare path such as /proof (typed by hand) maps to the same page. */
 function currentPath(): Path {
-  const legacy = LEGACY[location.hash.toLowerCase()];
+  const hash = location.hash.split("?")[0].toLowerCase();
+  const legacy = LEGACY[hash] ?? (hash ? undefined : LEGACY[`#${location.pathname.replace(/^\//, "").toLowerCase()}`]);
   if (legacy) return legacy;
-  const p = location.hash.replace(/^#/, "").toLowerCase() || "/";
+  const p = hash.replace(/^#/, "") || location.pathname.toLowerCase().replace(/\/$/, "") || "/";
   return (ROUTES.find((r) => r.path === p)?.path ?? "/") as Path;
 }
 
