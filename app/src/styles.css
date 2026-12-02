@@ -24,7 +24,6 @@
 }
 
 * { box-sizing: border-box; }
-html { scroll-behavior: smooth; }
 html, body { overflow-x: clip; }
 :focus-visible { outline: 2px solid var(--signal); outline-offset: 2px; }
 body {
@@ -48,8 +47,7 @@ body::after {
   position: fixed;
   inset: 0;
   pointer-events: none;
-  opacity: 0.06;
-  mix-blend-mode: overlay;
+  opacity: 0.035;
   background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='2'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
 }
 
@@ -67,12 +65,19 @@ button:disabled { opacity: 0.45; cursor: default; }
   position: sticky; top: 0; z-index: 10;
   display: flex; align-items: center; gap: 28px;
   padding: 18px 0; margin-bottom: 8px;
-  background: rgba(11, 14, 19, 0.78);
-  backdrop-filter: blur(14px);
-  -webkit-backdrop-filter: blur(14px);
-  box-shadow: 0 0 0 100vmax rgba(11, 14, 19, 0.78);
-  clip-path: inset(0 -100vmax);
+}
+/* The bar's background spans the viewport while its content stays in the column. A plain
+   translucent fill: a blurred or shadowed full-width layer repaints on every scroll frame. */
+.topbar::before {
+  content: "";
+  position: absolute;
+  inset: 0 auto 0 50%;
+  width: 100vw;
+  transform: translateX(-50%);
+  background: rgba(11, 14, 19, 0.92);
   border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+  z-index: -1;
+  pointer-events: none;
 }
 .wordmark:hover { text-decoration: none; }
 .wordmark { display: flex; align-items: center; gap: 10px; font-weight: 900; font-size: 22px; letter-spacing: -0.02em; color: var(--text); }

@@ -56,7 +56,7 @@ export function App(): JSX.Element {
         </a>
       </header>
 
-      <AnimatePresence mode="wait" onExitComplete={() => window.scrollTo({ top: 0 })}>
+      <AnimatePresence mode="wait" onExitComplete={() => window.scrollTo({ top: 0, behavior: "instant" })}>
         <motion.main
           key={path}
           initial={{ opacity: 0, y: 10 }}
